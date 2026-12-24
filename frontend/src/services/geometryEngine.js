@@ -1,4 +1,4 @@
-import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils";
+import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils.js";
 
 export const ASME_OD = { 50:60.3, 80:88.9, 100:114.3, 150:168.3, 200:219.1, 250:273.0, 300:323.9, 350:355.6, 400:406.4, 450:457.2, 500:508.0, 600:609.6 };
 export const ASME_BEND_RADIUS_LR = { 50:76, 80:114, 100:152, 150:229, 200:305, 250:381, 300:457, 350:533, 400:610, 450:686, 500:762, 600:914 };

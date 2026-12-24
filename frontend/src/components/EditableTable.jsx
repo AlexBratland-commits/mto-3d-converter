@@ -106,6 +106,8 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
     setEditedData(updated);
   };
 
+  const hasCoords = (data || []).some((r) => r && r.start_x !== undefined && r.start_x !== null);
+
   const addComponentRow = () => {
     const baseData = editMode ? editedData : (data || []);
     const lastItem = baseData.length > 0 ? baseData[baseData.length - 1] : {
@@ -140,6 +142,13 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
       schedule: lastItem.schedule || "40"
     };
 
+    // [FASE 3-FIKS] F7: en MTO-rad har ingen koordinater. Nye rader der starter tomme,
+    // ikke med DN80/SCH40 og 50 mm.
+    if (!hasCoords) {
+      ["start_x", "start_y", "start_z", "end_x", "end_y", "end_z", "direction", "insulation_thickness_mm"].forEach((k) => delete newRow[k]);
+      Object.assign(newRow, { component: "", size_dn_nps: "", schedule: "", quantity: null, length_mm: null });
+    }
+
     if (editMode) {
       setEditedData([...editedData, newRow]);
     } else {
@@ -153,111 +162,90 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
     }
   };
 
-  // Velg riktig datasett basert på om vi redigerer eller ikke
-  const displayData = editMode ? editedData : groupedDisplayData;
-  // [FASE 2a.5-FIKS] B4: vis length_mm kun når radene faktisk har feltet (MTO/AI-rute).
-  const hasLength = (data || []).some(r => r && 'length_mm' in r);
+  const rows = editMode ? editedData : groupedDisplayData;
+  if (!data || data.length === 0) return <p className="none">Ingen komponenter å vise.</p>;
 
-  if (!data || data.length === 0) {
-    return <p className="text-gray-400 mt-8 text-center">Ingen komponenter å vise.</p>;
-  }
+  // [FASE 3d] Kolonnene følger innholdet: MTO-rader viser materiale og tag, 3D-rader viser koordinater.
+  const has = (field) => data.some((r) => r && r[field] !== undefined && r[field] !== null && r[field] !== "");
+  const reviewCount = data.filter((r) => r._needsReview || r._needsLengthReview || r._suspiciousLength).length;
+  const pages = new Set(data.map((r) => r.source_page_label).filter(Boolean));
+  const COORDS = ["start_x", "start_y", "start_z", "end_x", "end_y", "end_z"];
+  const columns = [
+    { key: "item_no", label: "Pos", w: 5 },
+    { key: "component", label: "Komponent", w: 9 },
+    { key: "size_dn_nps", label: "Størrelse", w: 8 },
+    { key: "quantity", label: "Antall", num: true, w: 5 },
+    ...(data.some((r) => r && "length_mm" in r) ? [{ key: "length_mm", label: "Lengde mm", num: true, w: 6 }] : []),
+    { key: "od", label: "OD mm", num: true, computed: true },
+    { key: "wall_mm", label: "Gods mm", num: true, w: 5 },
+    { key: "schedule", label: "Schedule", w: 5 },
+    ...(has("rating") ? [{ key: "rating", label: "Trykklasse", w: 6 }] : []),
+    ...(has("material") ? [{ key: "material", label: "Material", w: 11 }] : []),
+    ...(has("tag") ? [{ key: "tag", label: "Tag", w: 9 }] : []),
+    ...(hasCoords ? [{ key: "direction", label: "Retning", w: 5 }, ...COORDS.map((k) => ({ key: k, label: k.replace("start_", "Start ").replace("end_", "Slutt "), num: true, w: 6, coord: true }))] : []),
+    ...(pages.size > 1 ? [{ key: "source_page_label", label: "Side", readOnly: true }] : []),
+  ];
+
+  // Godstykkelse vises bare når den er lest eller følger av en oppgitt SCH 40/STD. Ellers ukjent.
+  const wallOf = (r, std) => r.wall_mm ?? (/^(SCH\s*)?(40S?|STD)$/i.test(String(r.schedule || "").trim()) ? std?.wall_t_mm : null);
+  const show = (r, c) => {
+    const std = getPipeDimensions(r.size_dn_nps);
+    if (c.key === "od") return std?.od_mm;
+    if (c.key === "wall_mm") return wallOf(r, std);
+    if (c.coord) return r[c.key] == null ? null : Math.round(Number(r[c.key]) * 10) / 10;
+    return r[c.key];
+  };
+  const reasons = (r) => [
+    ...(r._reviewReasons || []),
+    ...(r._needsLengthReview ? ["Lengde mangler eller er usannsynlig"] : []),
+    ...(r._suspiciousLength ? ["Rundt tall, kan være gjettet av modellen"] : []),
+  ];
+  const parse = (c, value) => (!c.num ? value : value === "" ? null : Number(value));
 
   return (
-    <div className="mt-8 overflow-x-auto">
-      <div className="flex justify-between items-center mb-4">
-        <h2 className="text-xl font-semibold">📊 MTO Komponenter ({displayData.length})</h2>
-        <div className="flex gap-2">
-          <button onClick={addComponentRow} className="bg-blue-600 text-white px-3 py-1 rounded text-sm hover:bg-blue-700 transition-colors">➕ Legg til</button>
+    <section>
+      <div className="section-head">
+        <h2>{data.length} rader</h2>
+        {reviewCount > 0 && <span className="review">{reviewCount} må kontrolleres</span>}
+        <span className="spacer" />
+        <div className="actions">
+          <button type="button" className="btn btn-small" onClick={addComponentRow}>Legg til rad</button>
           {editMode ? (
             <>
-              <button onClick={saveChanges} className="bg-emerald-600 text-white px-3 py-1 rounded text-sm hover:bg-emerald-700 transition-colors">💾 Lagre</button>
-              <button onClick={cancelEditing} className="bg-gray-700 text-white px-3 py-1 rounded text-sm hover:bg-gray-600 transition-colors">❌ Avbryt</button>
+              <button type="button" className="btn btn-small" onClick={cancelEditing}>Avbryt</button>
+              <button type="button" className="btn btn-small btn-primary" onClick={saveChanges}>Lagre endringer</button>
             </>
-          ) : (
-            <button onClick={startEditing} className="bg-gray-700 text-white px-3 py-1 rounded text-sm hover:bg-gray-600 transition-colors">✏️ Rediger</button>
-          )}
+          ) : <button type="button" className="btn btn-small" onClick={startEditing}>Rediger</button>}
         </div>
       </div>
-
-      <table className="w-full text-sm text-left text-gray-300 border-collapse">
-        <thead className="text-xs uppercase bg-gray-800 text-gray-400">
-          <tr>
-            <th className="px-3 py-3">Item</th>
-            <th className="px-3 py-3">Component</th>
-            <th className="px-3 py-3">Size</th>
-            <th className="px-3 py-3 text-center">Qty</th>
-            {hasLength && <th className="px-3 py-3 text-center">Lengde (mm)</th>}
-            <th className="px-3 py-3 text-center">OD (mm)</th>
-            <th className="px-3 py-3 text-center">Wall T (mm)</th>
-            <th className="px-3 py-3 text-center">ID (mm)</th>
-            <th className="px-3 py-3 text-center">Vekt (kg/m)</th>
-            <th className="px-3 py-3">Start X</th>
-            <th className="px-3 py-3">Start Y</th>
-            <th className="px-3 py-3">Start Z</th>
-            <th className="px-3 py-3">End X</th>
-            <th className="px-3 py-3">End Y</th>
-            <th className="px-3 py-3">End Z</th>
-            <th className="px-3 py-3">Insul.</th>
-            <th className="px-3 py-3">Schedule</th>
-            {editMode && <th className="px-3 py-3 text-center">Slett</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {displayData.map((comp, i) => {
-            const pipeData = getPipeDimensions(comp.size_dn_nps);
-            return (
-              <tr key={i} className={`bg-gray-900 border-b border-gray-700 hover:bg-gray-800 ${comp._autoFixed ? 'border-l-4 border-l-emerald-500' : ''}`}>
-                <td className="px-3 py-2">{comp.item_no}</td>
-                
-                {editMode ? (
-                  <>
-                    <td className="px-3 py-2"><input value={comp.component || ''} onChange={e => updateCell(i, 'component', e.target.value)} className="bg-gray-700 text-white px-2 py-1 rounded w-24" /></td>
-                    <td className="px-3 py-2"><input value={comp.size_dn_nps || ''} onChange={e => updateCell(i, 'size_dn_nps', e.target.value)} className="bg-gray-700 text-white px-2 py-1 rounded w-20" /></td>
-                    <td className="px-3 py-2"><input type="number" value={comp.quantity ?? 1} onChange={e => updateCell(i, 'quantity', parseFloat(e.target.value) || 1)} className="bg-gray-700 text-white px-2 py-1 rounded w-12 text-center" /></td>
-                    {hasLength && <td className="px-3 py-2"><input type="number" value={comp.length_mm ?? ''} onChange={e => updateCell(i, 'length_mm', e.target.value === '' ? null : Number(e.target.value))} className="bg-gray-700 text-white px-2 py-1 rounded w-20 text-center" /></td>}
-                    <td className="px-3 py-2 text-center text-gray-400" colSpan={4}>{pipeData ? `${pipeData.od_mm} / ${pipeData.wall_t_mm} / ${pipeData.id_mm} / ${pipeData.vekt_kg_m}` : 'Ukjent størrelse'}</td>
-                    <td className="px-3 py-2"><input type="number" value={comp.start_x ?? 0} onChange={e => updateCell(i, 'start_x', parseFloat(e.target.value) || 0)} className="bg-gray-700 text-white px-2 py-1 rounded w-20" /></td>
-                    <td className="px-3 py-2"><input type="number" value={comp.start_y ?? 0} onChange={e => updateCell(i, 'start_y', parseFloat(e.target.value) || 0)} className="bg-gray-700 text-white px-2 py-1 rounded w-20" /></td>
-                    <td className="px-3 py-2"><input type="number" value={comp.start_z ?? 0} onChange={e => updateCell(i, 'start_z', parseFloat(e.target.value) || 0)} className="bg-gray-700 text-white px-2 py-1 rounded w-20" /></td>
-                    <td className="px-3 py-2"><input type="number" value={comp.end_x ?? 0} onChange={e => updateCell(i, 'end_x', parseFloat(e.target.value) || 0)} className="bg-gray-700 text-white px-2 py-1 rounded w-20" /></td>
-                    <td className="px-3 py-2"><input type="number" value={comp.end_y ?? 0} onChange={e => updateCell(i, 'end_y', parseFloat(e.target.value) || 0)} className="bg-gray-700 text-white px-2 py-1 rounded w-20" /></td>
-                    <td className="px-3 py-2"><input type="number" value={comp.end_z ?? 0} onChange={e => updateCell(i, 'end_z', parseFloat(e.target.value) || 0)} className="bg-gray-700 text-white px-2 py-1 rounded w-20" /></td>
-                    <td className="px-3 py-2"><input type="number" value={comp.insulation_thickness_mm ?? 0} onChange={e => updateCell(i, 'insulation_thickness_mm', parseFloat(e.target.value) || 0)} className="bg-gray-700 text-white px-2 py-1 rounded w-16" /></td>
-                    <td className="px-3 py-2"><input value={comp.schedule || '40'} onChange={e => updateCell(i, 'schedule', e.target.value)} className="bg-gray-700 text-white px-2 py-1 rounded w-16" /></td>
-                    <td className="px-3 py-2 text-center">
-                      <button type="button" onClick={() => deleteRow(i)} className="text-red-400 hover:text-red-200 bg-gray-800 hover:bg-red-900 px-2 py-1 rounded text-xs transition-colors" title="Slett rad">🗑️</button>
-                    </td>
-                  </>
-                ) : (
-                  <>
-                    <td className="px-3 py-2 font-medium text-white">
-                      <div className="flex items-center gap-2">
-                        {comp.component}
-                        {comp._autoFixed && <span className="text-xs bg-emerald-900 text-emerald-300 px-1.5 py-0.5 rounded">Auto</span>}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2">{comp.size_dn_nps}</td>
-                    <td className="px-3 py-2 text-center font-bold text-blue-400">{comp.quantity || 1}</td>
-                    {hasLength && <td className="px-3 py-2 text-center">{comp.length_mm != null && comp.length_mm !== '' ? comp.length_mm : '-'}</td>}
-                    <td className="px-3 py-2 text-center">{pipeData?.od_mm || '-'}</td>
-                    <td className="px-3 py-2 text-center">{pipeData?.wall_t_mm || '-'}</td>
-                    <td className="px-3 py-2 text-center">{pipeData?.id_mm || '-'}</td>
-                    <td className="px-3 py-2 text-center">{pipeData?.vekt_kg_m || '-'}</td>
-                    <td className="px-3 py-2 text-xs">{comp.start_x != null ? Number(comp.start_x).toFixed(1) : '-'}</td>
-                    <td className="px-3 py-2 text-xs">{comp.start_y != null ? Number(comp.start_y).toFixed(1) : '-'}</td>
-                    <td className="px-3 py-2 text-xs">{comp.start_z != null ? Number(comp.start_z).toFixed(1) : '-'}</td>
-                    <td className="px-3 py-2 text-xs">{comp.end_x != null ? Number(comp.end_x).toFixed(1) : '-'}</td>
-                    <td className="px-3 py-2 text-xs">{comp.end_y != null ? Number(comp.end_y).toFixed(1) : '-'}</td>
-                    <td className="px-3 py-2 text-xs">{comp.end_z != null ? Number(comp.end_z).toFixed(1) : '-'}</td>
-                    <td className="px-3 py-2">{comp.insulation_thickness_mm > 0 ? comp.insulation_thickness_mm + 'mm' : '-'}</td>
-                    <td className="px-3 py-2">{comp.schedule || '40'}</td>
-                  </>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+      <div className="table-wrap">
+        <table className="data">
+          <thead><tr>{columns.map((c) => <th key={c.key} className={c.num ? "r" : ""}>{c.label}</th>)}<th>{editMode ? "" : "Status"}</th></tr></thead>
+          <tbody>
+            {rows.map((r, i) => {
+              const why = reasons(r);
+              return (
+                <tr key={i} className={why.length ? "needs-review" : ""}>
+                  {columns.map((c) => {
+                    const v = show(r, c);
+                    if (editMode && !c.computed && !c.readOnly) {
+                      return <td key={c.key}><input aria-label={`${c.label}, rad ${i + 1}`} type={c.num ? "number" : "text"} step="any" style={{ width: `${c.w}rem` }} value={r[c.key] ?? ""} onChange={(e) => updateCell(i, c.key, parse(c, e.target.value))} /></td>;
+                    }
+                    return <td key={c.key} title={c.key === "component" ? r.description || undefined : undefined} className={`${c.num ? "r" : ""} ${c.key === "component" ? "strong" : ""}`}>{v === null || v === undefined || v === "" ? <span className="none">–</span> : v}</td>;
+                  })}
+                  <td>
+                    {editMode
+                      ? <button type="button" className="btn btn-small btn-quiet-danger" onClick={() => deleteRow(i)} aria-label={`Slett rad ${i + 1}`}>Slett</button>
+                      : why.length ? <span className="review" title={why.join("\n")}>{why[0]}{why.length > 1 && ` +${why.length - 1}`}</span>
+                        : r._weightCheck ? <span className="tag tag-ok" title="Lengden stemmer med oppgitt vekt, OD og godstykkelse">Kontrollert</span>
+                          : r._doubleRead ? <span className="tag tag-ok" title="To uavhengige lesninger er enige">Enig 2/2</span> : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

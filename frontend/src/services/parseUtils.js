@@ -14,6 +14,14 @@ export function safeParseJSON(str) {
       cleaned = markdownMatch[1].trim();
     }
 
+    // [FASE 3-FIKS] F3: prøv HELE svaret først. Tidligere ble alltid første '[' … siste ']'
+    // klippet ut, slik at {"reference_point":…, "mto_items":[…]} mistet reference_point og
+    // {"components":[…]} ble et nakent array (Pass 4 leste .components → alltid undefined).
+    try {
+      const whole = JSON.parse(cleaned);
+      if (whole && typeof whole === 'object') return whole;
+    } catch { /* ikke ren JSON – fortsett med utklipp under */ }
+
     // 2. ISOLER KUN JSON-ARRAYET: Finn første '[' og siste ']' og kast alt annet
     const firstBracket = cleaned.indexOf('[');
     const lastBracket = cleaned.lastIndexOf(']');
@@ -155,12 +163,41 @@ export const PIPE_STANDARDS = [
   { nps: '48"', dn: '1200', od_mm: 1219.0, od_inch: 48.000, wall_t_mm: 9.53, wall_t_inch: 0.375, id_mm: 1199.94, id_inch: 47.242, vekt_kg_m: 284.24 }
 ];
 
+/* ================================================================
+   [FASE 3-FIKS] F5: tommer → DN. '8"' ble tidligere tolket som DN 8.
+   ================================================================ */
+function parseInches(token) {
+  const t = String(token).replace(/"/g, '').trim().replace(/[\s.-]+(?=\d+\/\d+$)/, ' ');
+  const m = t.match(/^(?:(\d+) )?(\d+)\/(\d+)$/);
+  if (m) return Number(m[1] || 0) + Number(m[2]) / Number(m[3]);
+  return /^\d+(?:\.\d+)?$/.test(t) ? Number(t) : null;
+}
+
+/** Nominell tommeverdi → DN-tall. Ukjent størrelse → null (aldri nærmeste). */
+export function npsToDN(inches) {
+  const hit = PIPE_STANDARDS.find((p) => Math.abs(parseInches(p.nps) - inches) < 1e-6);
+  return hit ? Number(hit.dn) : null;
+}
+
+/**
+ * '8"x4"ND' → 'DN200xDN100'. Strenger uten tommetegn, eller med en størrelse som ikke
+ * finnes i standardtabellen, returneres UENDRET (f.eks. 'M33x280', 'DN250xDN80').
+ */
+export function normalizeSizeToDN(sizeStr) {
+  const raw = String(sizeStr ?? '').trim();
+  if (!raw || /DN/i.test(raw) || !raw.includes('"')) return raw;
+  const parts = raw.replace(/\s*(ND|NS|NB|NPS)\b/gi, '').split(/\s*x\s*/i);
+  const dns = parts.map((p) => { const v = parseInches(p); return v === null ? null : npsToDN(v); });
+  return dns.some((d) => d === null) ? raw : dns.map((d) => `DN${d}`).join('x');
+}
+
 /**
  * Finner rørdata basert på en størrelsesstreng (f.eks. "DN150" eller '6"')
  */
 export function getPipeDimensions(sizeStr) {
   if (!sizeStr) return null;
-  const str = String(sizeStr).toUpperCase().trim();
+  // [FASE 3-FIKS] F5
+  const str = normalizeSizeToDN(sizeStr).toUpperCase().trim();
 
   // Prøv å matche DN (f.eks. "DN150" eller "150")
   const dnMatch = str.match(/DN\s*(\d+)/);
@@ -195,11 +232,9 @@ export function getPipeDimensions(sizeStr) {
 // [FASE 2a-FIKS] B1: normaliserer en størrelsesstreng til en sammenligningsnøkkel.
 // Bruker KUN første DN/tallgruppe – admin-koder (uten DN/ND/tommer-tegn og som
 // ikke starter på et siffer) beholdes uendret siden de ikke er rørstørrelser.
-// OBS: tommers-størrelser (f.eks. '1.1/2"') mappes IKKE til DN her – ingen
-// observert tegning bruker rent tommers-format i MTO-størrelser ennå. Utvid
-// med en tommer→DN-tabell (se PIPE_STANDARDS.nps) den dagen data krever det.
+// [FASE 3-FIKS] F5: tommestørrelser ('1.1/2"') mappes nå til DN via normalizeSizeToDN.
 export function canonicalSizeKey(sizeStr) {
-  const norm = String(sizeStr || '').toUpperCase().replace(/\s/g, '');
+  const norm = normalizeSizeToDN(sizeStr).toUpperCase().replace(/\s/g, '');
   if (!norm) return '';
 
   const hasSizeMarker = /DN|ND|"/.test(norm);
@@ -221,7 +256,7 @@ export function canonicalSizeKey(sizeStr) {
 // fabrikkert lengde (22618mm i stedet for korrekt 216mm) via estimateComponentLength sin
 // nærmeste-DN-interpolasjon. Returnerer alltid et Number eller null – ALDRI en streng.
 export function parsePrimaryDN(sizeStr) {
-  const str = String(sizeStr || '').toUpperCase();
+  const str = normalizeSizeToDN(sizeStr).toUpperCase(); // [FASE 3-FIKS] F5
   if (!str) return null;
 
   // [FASE 2b.1-FIKS] 4: samme admin-vakt som canonicalSizeKey – en streng uten DN/ND-

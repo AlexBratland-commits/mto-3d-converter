@@ -46,6 +46,7 @@ function _defaultData() {
     diffA: null,
     diffB: null,
     diagnostics: null,
+    pages: null, // [FASE 3-FIKS] sidedata: prosessdata, markeringer, måltall
   };
 }
 

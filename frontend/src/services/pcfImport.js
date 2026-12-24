@@ -1,5 +1,6 @@
-import { parsePrimaryDN } from "./parseUtils";
-import { ASME_OD } from "./geometryEngine";
+import { parsePrimaryDN } from "./parseUtils.js";
+import { ASME_OD } from "./geometryEngine.js";
+import { isIsogenPcf, parseIsogenPcf } from "./isogenPcf.js";
 
 /* ================================================================
    [FASE 2c] PCF-import (ISOGEN) — 100% deterministisk, null AI-kall.
@@ -167,6 +168,8 @@ export function parsePCF(text) {
   if (!text || !text.trim()) {
     throw new Error("Tom PCF-fil.");
   }
+  // [FASE 3e] F8: ekte ISOGEN-format. Den eldre /PI-dialekten leses som før.
+  if (isIsogenPcf(text)) return { ...parseIsogenPcf(text), isogen: true };
 
   const warnings = [];
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);

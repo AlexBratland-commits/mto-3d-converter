@@ -1,5 +1,5 @@
-import { normalizeComponentName, getVector } from "./geometryEngine";
-import { canonicalSizeKey, getPipeLengthAnomalies } from "./parseUtils";
+import { normalizeComponentName, getVector } from "./geometryEngine.js";
+import { canonicalSizeKey, getPipeLengthAnomalies } from "./parseUtils.js";
 
 // [FASE 1-FIKS] P1: MTO-admin-rader (fasteners, isolasjonsstrips) modelleres bevisst
 // ikke i 3D (se buildExpectedCountsChecklist) og skal derfor ikke telle i komponent-nevneren.

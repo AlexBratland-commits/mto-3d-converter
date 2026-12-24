@@ -1,0 +1,213 @@
+import Tesseract from "tesseract.js";
+import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
+import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
+import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt } from "./aiPrompts.js";
+import { callVision, extractList } from "./aiClient.js";
+
+/* ================================================================
+   [FASE 3b] Analysekjeden, flyttet ut av DrawingUploader.jsx slik at UI og
+   logikk er adskilt. mergeAndCalculate er flyttet UENDRET.
+   ================================================================ */
+
+const correctionMap = {
+  'SPECTACLE BLIND': 'FLANGE',
+  'BLIND FLANGE': 'FLANGE',
+  'BLIND': 'FLANGE',
+  'WELDLET': 'NIPPLE',
+  'SOCKOLET': 'NIPPLE',
+  'THREDOLET': 'NIPPLE'
+};
+
+// [FASE 2a-FIKS] B1: canonicalSizeKey i stedet for rå størrelsesstreng, slik at
+// MTO "WELDLET DN250" og AI "DN250XDN80" matcher som samme fysiske del i stedet
+// for å vises som samtidig "mangler" og "ekstra" i avviksrapporten.
+export const mergeAndCalculate = (lomItems, routeItems, originPoint) => {
+  const lomNormalized = lomItems
+    .map(i => ({ ...i, normalizedType: normalizeComponentName(i.component), normalizedSize: canonicalSizeKey(i.size_dn_nps || i.size) }))
+    .filter(i => i.normalizedType !== 'Fastener');
+
+  const lomMap = {};
+  lomNormalized.forEach(i => { 
+    const k = `${i.normalizedType}_${i.normalizedSize}`; 
+    if (!lomMap[k]) lomMap[k] = { expected: 0, found: 0, component: i.normalizedType, size: i.normalizedSize }; 
+    lomMap[k].expected += Number(i.quantity) || 1; 
+  });
+
+  const routeNormalized = routeItems.map(i => ({ ...i, normalizedType: normalizeComponentName(i.component || ''), normalizedSize: canonicalSizeKey(i.size_dn_nps || i.size) }));
+
+  let lomIssues = [];
+  let extraIssues = [];
+
+  const routeMap = {};
+  routeNormalized.forEach(i => { 
+    const k = `${i.normalizedType}_${i.normalizedSize}`;
+    if (!routeMap[k]) routeMap[k] = { found: 0, component: i.normalizedType, size: i.normalizedSize };
+    routeMap[k].found++;
+  });
+
+  Object.keys(lomMap).forEach(k => {
+    if (routeMap[k]) lomMap[k].found = routeMap[k].found;
+  });
+
+  Object.entries(lomMap).forEach(([k, v]) => {
+    if (v.component === 'Pipe') return;
+    if (v.found < v.expected) lomIssues.push({ key: k, component: v.component, size: v.size, expected: v.expected, found: v.found, missing: v.expected - v.found });
+  });
+
+  Object.entries(routeMap).forEach(([k, v]) => {
+    if (v.component === 'Pipe') return;
+    if (!lomMap[k]) {
+      extraIssues.push({ key: k, component: v.component, size: v.size, found: v.found, extra: v.found });
+    }
+  });
+
+  if (extraIssues.length > 0 && lomIssues.length > 0) {
+    extraIssues.forEach((extra) => {
+      const targetComponent = correctionMap[extra.component];
+      if (targetComponent) {
+        const missingIndex = lomIssues.findIndex(m => m.component === targetComponent && m.size === extra.size && m.missing > 0);
+        if (missingIndex !== -1) {
+          const missing = lomIssues[missingIndex];
+          const compToFix = routeNormalized.find(c =>
+            normalizeComponentName(c.component) === extra.component &&
+            canonicalSizeKey(c.size_dn_nps || c.size) === extra.size
+          );
+
+          if (compToFix) {
+            compToFix.component = targetComponent.charAt(0) + targetComponent.slice(1).toLowerCase();
+            compToFix._autoFixed = true;
+            missing.missing--;
+            missing.found++;
+            if (missing.missing === 0) lomIssues.splice(missingIndex, 1);
+            extra.fixed = true;
+          }
+        }
+      }
+    });
+    extraIssues = extraIssues.filter(e => !e.fixed);
+  }
+
+  const { components: withCoords, topologyWarnings, continuityIssues: graphContinuityIssues, usedGraphSchema } = buildRouteFromGraph(routeNormalized, originPoint);
+  const ruleWarnings = validateTopologyRules(routeNormalized);
+  const continuityIssues = usedGraphSchema ? graphContinuityIssues : validateContinuityLinear(withCoords);
+  const reconciliationStatus = (lomIssues.length === 0 && extraIssues.length === 0 && continuityIssues.length === 0) ? 'safe' : 'deviation';
+
+  return { components: withCoords, lomIssues, extraIssues, topologyWarnings, ruleWarnings, continuityIssues, usedGraphSchema, reconciliationStatus };
+};
+
+// Påsveiste deler og låser inngår i MTO-en, men modelleres ikke i 3D. De skal derfor ikke
+// etterlyses som «mangler i tegning» eller telle i nevneren for komponentscoren.
+export function modelledItems(items = []) {
+  return items.filter((i) => {
+    const type = normalizeComponentName(i.component);
+    return !["WearPlate", "ReinforcingPad", "Bracing"].includes(type) && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
+  });
+}
+
+// Måltall fra tekstlaget er eksakte. En AI-lengde som ikke finnes der er feillest eller
+// summert av modellen. Den beholdes som observasjon, men flagges.
+export function checkAgainstDimensions(items, dimensions = []) {
+  if (!dimensions.length) return { items, unmatched: 0 };
+  let unmatched = 0;
+  const known = new Set(dimensions);
+  const checked = items.map((c) => {
+    const len = Number(c.length_mm);
+    if (normalizeComponentName(c.component) !== "Pipe" || !(len > 0) || known.has(len)) return c;
+    unmatched++;
+    return { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `${len} mm finnes ikke som måltall på tegningen`], confidence: Math.min(c.confidence || 1, 0.3) };
+  });
+  return { items: checked, unmatched };
+}
+
+// F3: Pass 4 har aldri fått inn et svar. Nå som den virker, begrenses den til det antallet
+// MTO-en faktisk mangler, slik at modellen ikke kan legge til mer enn det.
+export function selectRescanItems(candidates, lomIssues) {
+  const budget = new Map(lomIssues.map((i) => [`${normalizeComponentName(i.component)}_${canonicalSizeKey(i.size)}`, i.missing]));
+  return candidates.filter((c) => {
+    const key = `${normalizeComponentName(c.component)}_${canonicalSizeKey(c.size_dn_nps)}`;
+    const left = budget.get(key) || 0;
+    if (left > 0) budget.set(key, left - 1);
+    return left > 0;
+  });
+}
+
+const toRouteItem = (raw) => {
+  const c = normalizeRouteItem(raw);
+  return { ...c, size_dn_nps: normalizeSizeToDN(c.size_dn_nps ?? c.size) };
+};
+
+function mergeSafely(lomItems, items, origin) {
+  try {
+    return mergeAndCalculate(lomItems, items, origin);
+  } catch (err) {
+    console.warn("mergeAndCalculate feilet, tvinger lineær geometri:", err);
+    return {
+      components: calculateAbsoluteCoordinatesLinear(items, origin), lomIssues: [], extraIssues: [],
+      topologyWarnings: ["Kunne ikke bygge graf-struktur, bruker lineær plassering."],
+      ruleWarnings: [], continuityIssues: [], reconciliationStatus: "unknown",
+    };
+  }
+}
+
+// Uten MTO finnes det ingenting å avvike fra. Da er «ikke i MTO» ikke et funn.
+const splitResult = ({ components, usedGraphSchema: _u, ...diagnostics }, lom) => ({ components, diagnostics: lom.length ? diagnostics : { ...diagnostics, extraIssues: [] } });
+
+export async function runOCR(image, onProgress = () => {}) {
+  const { data } = await Tesseract.recognize(image, "eng", {
+    logger: (m) => { if (m.status === "recognizing text") onProgress(`OCR ${Math.round(m.progress * 100)} %`); },
+  });
+  return data.text;
+}
+
+/** AI finner topologien. Mål, plassering og avvik beregnes deterministisk. */
+export async function analyzeRoute({ images, apiKey, model, orientation, customStandards, ocrTexts = [], lomItems = [], facts = {}, origin = { x: 0, y: 0, z: 0 }, onProgress = () => {} }) {
+  const lom = modelledItems(lomItems);
+  onProgress("Modellen følger rørtraseen");
+  const { json, truncated } = await callVision({
+    apiKey, model, images, system: getSystemPrompt(),
+    prompt: getUserPrompt(orientation, customStandards, ocrTexts, lom, facts), maxTokens: 12000, title: "MTO 3D - Rute",
+  });
+  const observed = validateDimensionText(extractList(json, ["components"])).map(toRouteItem);
+  if (!observed.length) throw new Error("Modellen fant ingen komponenter på tegningen. Prøv en annen modell, eller kontroller at riktig side er valgt.");
+
+  onProgress("Bygger 3D-grunnlaget");
+  const dims = checkAgainstDimensions(observed, facts.dimensions);
+  const base = sanitizeRouteGeometry(dims.items, lom);
+  let result = mergeSafely(lom, base, origin);
+
+  if (result.lomIssues.length > 0 && result.lomIssues.length <= 8) {
+    onProgress("Leter etter komponenter som mangler mot MTO");
+    try {
+      const rescan = await callVision({
+        apiKey, model, images, prompt: getTargetedRescanPrompt(result.lomIssues), maxTokens: 3000, title: "MTO 3D - Etterlysning",
+        system: "Du er en assistent som kun leter etter spesifikke manglende komponenter på en ISO-tegning. Returner KUN JSON.",
+      });
+      const maxId = base.reduce((m, c) => Math.max(m, parseInt(c.id, 10) || 0), 0);
+      const known = new Set(base.map((c) => String(c.id)));
+      const extra = selectRescanItems(extractList(rescan.json, ["components"]).map(toRouteItem), result.lomIssues)
+        // Uten kjent forgjenger vet vi ikke hvor delen sitter – da legges den ikke inn.
+        .filter((c) => known.has(String(c.connects_from ?? "").replace("BRANCH:", "")))
+        .map((c, i) => ({ ...c, id: String(maxId + i + 1), confidence: Math.min(c.confidence || 0.5, 0.5), _needsReview: true, _reviewReasons: ["Funnet i ekstra søk etter manglende deler"] }));
+      if (extra.length) result = mergeSafely(lom, sanitizeRouteGeometry([...dims.items.map((c, i) => ({ ...c, id: base[i].id })), ...extra], lom), origin);
+    } catch (err) {
+      console.warn("Ekstra søk feilet, beholder første resultat:", err);
+    }
+  }
+
+  const { components, diagnostics } = splitResult(result, lom);
+  if (truncated) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, "Svaret fra modellen ble kuttet. Komponenter kan mangle."];
+  if (dims.unmatched) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `${dims.unmatched} rørlengder finnes ikke som måltall på tegningen. Se radene merket «Kontroller».`];
+  return { components, diagnostics };
+}
+
+/** PCF er målte data: aldri gjennom sanitizeRouteGeometry (se FASE 2d). */
+export function analyzePcf(pcfComponents, pcfWarnings, lomItems = []) {
+  const { components, diagnostics } = splitResult(mergeSafely(modelledItems(lomItems), pcfComponents, { x: 0, y: 0, z: 0 }), lomItems);
+  // [FASE 3e] Grener starter på teens grenpunkt og ikke i enden av den. Koblingen er allerede
+  // bekreftet av sammenfallende punkter, så avstanden til enden er ikke et brudd.
+  const wasBroken = diagnostics.continuityIssues.length > 0;
+  diagnostics.continuityIssues = diagnostics.continuityIssues.filter((i) => !components[i.index]?._connectionVerified);
+  if (wasBroken && !diagnostics.continuityIssues.length && !diagnostics.lomIssues.length && !diagnostics.extraIssues.length) diagnostics.reconciliationStatus = "safe";
+  diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, ...pcfWarnings];
+  return { components, diagnostics };
+}

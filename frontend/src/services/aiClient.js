@@ -1,0 +1,67 @@
+/* ================================================================
+   [FASE 3b] Ett sted for OpenRouter-kall, så feil- og avkuttings-
+   håndtering er lik for alle lesninger.
+   ================================================================ */
+import { safeParseJSON } from "./parseUtils.js";
+
+const URL_CHAT = "https://openrouter.ai/api/v1/chat/completions";
+const URL_MODELS = "https://openrouter.ai/api/v1/models";
+
+export async function callVision({ apiKey, model, system, prompt, images, maxTokens = 8192, timeoutMs = 120000, title = "MTO 3D" }, retried = false) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const content = [{ type: "text", text: prompt }];
+  images.forEach((img) => {
+    if (img.label) content.push({ type: "text", text: img.label });
+    content.push({ type: "image_url", image_url: { url: img.dataUrl, detail: "high" } });
+  });
+  const body = {
+    model,
+    messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content }],
+    max_tokens: maxTokens, temperature: 0.05,
+  };
+  // Bildegenereringsmodellen avviser json-modus på OpenRouter.
+  if (!model.includes("flash-image")) body.response_format = { type: "json_object" };
+
+  let res;
+  try {
+    res = await fetch(URL_CHAT, {
+      method: "POST", signal: controller.signal, body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`, "HTTP-Referer": window.location.origin, "X-Title": title },
+    });
+  } catch (err) {
+    throw new Error(err.name === "AbortError" ? `AI-kallet brukte mer enn ${Math.round(timeoutMs / 1000)} sekunder.` : "Fikk ikke kontakt med OpenRouter. Sjekk nettverket.", { cause: err });
+  } finally {
+    clearTimeout(timer);
+  }
+  // Status sjekkes før .json(): en gateway-feil er ikke nødvendigvis JSON.
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error?.message || `OpenRouter svarte ${res.status}`);
+
+  const choice = data?.choices?.[0];
+  if (choice?.finish_reason === "length" && !retried) {
+    return callVision({ apiKey, model, system, prompt, images, maxTokens: Math.round(maxTokens * 1.75), timeoutMs, title }, true);
+  }
+  return { json: safeParseJSON(choice?.message?.content), truncated: choice?.finish_reason === "length" };
+}
+
+/** Henter lista fra svaret enten modellen svarte med array eller objekt. */
+export function extractList(json, keys = ["mto_items", "components", "items", "rows"]) {
+  if (Array.isArray(json)) return json;
+  if (!json || typeof json !== "object") return [];
+  const key = keys.find((k) => Array.isArray(json[k]));
+  return key ? json[key] : [];
+}
+
+/** Oppdatert liste over modeller som tar imot bilder. Tom liste ved feil. */
+export async function fetchVisionModels() {
+  try {
+    const res = await fetch(URL_MODELS);
+    if (!res.ok) return [];
+    const { data } = await res.json();
+    return data
+      .filter((m) => m.architecture?.input_modalities?.includes("image") && !m.architecture?.output_modalities?.includes("image"))
+      .map((m) => ({ id: m.id, name: m.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch { return []; }
+}

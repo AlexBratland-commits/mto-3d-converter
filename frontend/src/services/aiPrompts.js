@@ -1,4 +1,4 @@
-import { buildExpectedCountsChecklist } from "./geometryEngine";
+import { buildExpectedCountsChecklist, normalizeComponentName } from "./geometryEngine.js";
 
 export const getSystemPrompt = () => {
   return `Du er en ekstremt presis visuell data-ekstraksjonsmaskin for isometriske rørtegninger (ISO).
@@ -34,9 +34,11 @@ For HVER Pipe:
 Du er ikke en forklarings-AI. Returner kun JSON.`;
 };
 
-export const getUserPrompt = (orientation, customStandards, ocrTexts, lomItems) => {
+// [FASE 3-FIKS] facts: måltall og koordinater lest deterministisk fra PDF-ens tekstlag.
+export const getUserPrompt = (orientation, customStandards, ocrTexts, lomItems, facts = {}) => {
+  const { dimensions = [], coordinates = [] } = facts;
   const detectedSizes = lomItems && lomItems.length > 0
-    ? Array.from(new Set(lomItems.map(i => i.size || i.size_dn_nps).filter(Boolean))).join(", ")
+    ? Array.from(new Set(lomItems.filter(i => normalizeComponentName(i.component) !== 'Fastener').map(i => i.size || i.size_dn_nps).filter(Boolean))).join(", ")
     : null;
 
   const orientationInfo = {
@@ -63,38 +65,46 @@ ORIENTERING: ${orientationInfo[orientation] || orientationInfo.elevation}
  ${detectedSizes ? `FORVENTEDE STØRRELSER: [${detectedSizes}]\n` : ""}
  ${customStandards ? `PROSJEKTREGLER:\n${customStandards}\n` : ""}
  ${ocrTexts && ocrTexts.length > 0 ? `OCR-REFERANSE (bruk som hjelp, men prioritér visuell lesing av dimensjonslinjer):\n${ocrTexts.map(ot => ot.text).join("\n")}\n` : ""}
+ ${dimensions.length ? `MÅLTALL SOM FINNES PÅ TEGNINGEN (eksakte, fra PDF-en):\n${dimensions.join(", ")}\nAlle "dimension_text" MÅ være ett av disse tallene. Tall fra detaljtegninger kan også stå her.\n` : ""}
+ ${coordinates.length ? `KOORDINATER PÅ TEGNINGEN (eksakte, mm):\n${coordinates.map((c) => `E ${c.east}  N ${c.north}  EL ${c.el}`).join("\n")}\nBruk dem til å kontrollere retning og lengde mellom endepunktene.\n` : ""}
+ BILDENE: Første bilde er hele tegneflaten. De andre er ZOOM av SAMME tegning, med overlapp. Tell aldri en komponent to ganger fordi den vises i flere bilder.
  ${buildExpectedCountsChecklist(lomItems)}
 
 Returner KUN JSON: {"components": [...]}`;
 };
 
-// [FASE 1-FIKS] P5: mto_items manglet length_mm i skjemaet, som gjorde lengthScore
-// strukturelt umulig å beregne. Lagt til feltet + instruksjonsblokk (kun PIPE-rader).
-export const getLomPrompt = (customStandards, ocrTexts) => {
-  return `Les "List of Materials" / MTO-tabellen fra denne ISO-tegningen.
+// [FASE 3-FIKS] Felles MTO-prompt for MTO- og tegningsfanen. Leser tittelfeltet i samme kall,
+// siden prosessdata (temperatur, isolasjon, maling) trengs på hver enhet.
+export const getMtoReadPrompt = (customStandards) => `Les materiallisten og tittelfeltet på denne isometriske rørtegningen. Bildene er utsnitt av SAMME ark og overlapper: en rad som vises i to utsnitt skal bare med én gang.
 
-VIKTIG: Finn referansepunktet (Tie-in Point) og returner det som "reference_point".
-Returner et JSON-objekt:
+Returner KUN dette JSON-objektet:
 {
-  "reference_point": { "point_name": "F11", "east_X": 360142, "north_Y": 171879, "elevation_Z": 530337 },
-  "mto_items": [ { "item_no": "1", "quantity": 4, "component": "PIPE", "size_dn_nps": "DN250", "schedule": "40S", "length_mm": 3000 } ]
+  "process": {
+    "line_no": null, "document_no": null, "revision": null, "pid": null, "piping_class": null, "material": null,
+    "test_pressure_barg": null, "design_pressure_barg": null, "operating_pressure_barg": null,
+    "min_temp_c": null, "max_temp_c": null, "operating_temp_c": null, "temperature_raw": null,
+    "insulation_spec": null, "insulation_class": null, "insulation_thickness_mm": null,
+    "surface_spec": null, "ral": null, "paint_system": null, "colour": null, "heat_trace": null, "area": null,
+    "test_medium": null, "ped_category": null
+  },
+  "mto_items": [
+    { "item_no": "1", "quantity": 1, "component": "PIPE", "size_dn_nps": "DN250", "schedule": "40S", "rating": null, "material": "A358-S31803", "length_mm": 3000, "tag": null, "description": "<hele beskrivelsen ordrett>" }
+  ]
 }
+Tallene over er bare et eksempel på format. Kopier dem aldri.
 
-KRITISK FOR "quantity": Les tallet i "QTY"-kolonnen. Ikke kopier eksempelet over.
-KRITISK FOR "size_dn_nps": Behold hele størrelsen (f.eks. "DN50xDN25" eller "8x4\"ND").
-
-KRITISK FOR "length_mm" (KUN for PIPE-rader):
-- Les rørlengden EKSAKT slik den står i beskrivelses-/lengdekolonnen, f.eks. «1628MM» → 1628,
-  «3.0M» → 3000. Rapporter tallet slik det faktisk står i MTO-en – ALDRI multipliser det med
-  "quantity" selv. Konvertering til total lengde per rad skjer i et senere ingest-steg som har
-  informasjon du ikke har tilgang til.
-- Usikker på om tallet du leste er total for raden eller per stykk? Bruk tallet du fant og sett
-  i tillegg "length_ambiguous": true på raden.
-- Finner du ingen lesbar lengde: sett "length_mm": null. ALDRI gjett et tall.
-
- ${customStandards ? `PROSJEKTSTANDARDER:\n${customStandards}\n` : ""}
- ${ocrTexts && ocrTexts.length > 0 ? `OCR-TEKST:\n${ocrTexts.map(ot => ot.text).join("\n")}` : ""}`;
-};
+REGLER:
+- Ta med ALLE rader, både FABRICATION/PREFAB og ERECTION. Ikke ta med PIPING SPOOL og CUT PIPE LENGTH.
+- Er en verdi utydelig eller ikke til stede: null. ALDRI gjett.
+- "size_dn_nps": hele størrelsen slik den står, f.eks. DN50xDN25, 8"x4", 14". Står kolonnen i tommer (N.S. INS), skriv tommetegn.
+- "item_no": alle posisjonsnumrene i raden, f.eks. "11 12".
+- "tag": ventil- eller instrumentnummer når det står i raden, ellers null.
+- "temperature_raw": temperaturfeltet ordrett med etikett.
+- Isolasjonsfelt som "7F/35mm" betyr klasse 7F og tykkelse 35.
+- "length_mm" gjelder KUN PIPE. "1480MM" → 1480, "3.0M" → 3000. Multipliser ALDRI med antall. Er du usikker på om tallet er total eller per stykk, sett i tillegg "length_ambiguous": true.
+- Et rør med desimaltall i antallskolonnen (f.eks. 3.0) kan være meter. Sett da "length_mm": null, behold tallet i "quantity" og sett "length_ambiguous": true.
+- Håndskrift: 0 ligner ofte på 3 og 8, 1 på 7. Kontroller størrelsen mot reelle rørdimensjoner.
+${customStandards ? `\nPROSJEKTSTANDARDER:\n${customStandards}` : ""}`;
 
 export const getTargetedRescanPrompt = (missingItems) => {
   const missingList = missingItems.map(m => `- ${m.quantity}x ${m.component} (Størrelse: ${m.size})`).join('\n');

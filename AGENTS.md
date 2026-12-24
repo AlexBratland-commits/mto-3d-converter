@@ -15,6 +15,7 @@ Ingen fallback-verdier (50/100/300/1000) – null + flag er korrekt.
 
 ## Konvensjoner
 - Bend/elbow = skjæringspunktkonvensjon: 0 mm aksial forbruk.
+  Unntak (fase 3e): ISOGEN-PCF beholder tangentpunkter + `centre`.
 - W.O.L./WOL/Weld-O-Let = Weldlet (aldri Reducer).
 - canonicalSizeKey for alle størrelsesnøkler (multi-size → primær-DN).
 - Markørtyper (Support, Instrument, DeckPenetration): length_mm = null.
@@ -34,7 +35,7 @@ ResultsPanel.jsx
 
 ## Kjente begrensninger (dokumentert, ikke bugs)
 - Bends renderes som punktmarkører (fase 3: torus fra hjørnetangenter)
-- STEP-eksport: bends = 1 mm-stubber (fase 3: ekte buer)
+- STEP-eksport: bends fra AI-rute = 1 mm-stubber. ISOGEN-PCF gir ekte buer
 - AI-visjonsvarians: 63–95 % komponenter på samme tegning (2.5 Flash)
 - Håndskrevne MTO-er: AI-lesing = utkast, mennesket er kalibrator
 

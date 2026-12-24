@@ -5,20 +5,22 @@ og 3D-senterlinjemodell, med kvalitetsscore mot MTO-referansen.
 
 ## Hvordan det fungerer
 
-1. **MTO-fanen:** last opp bilde av MTO-tabellen (AI leser) ELLER importer
-   Excel/CSV. AI-lesingen er et UTKAST – mennesket retter og kalibrerer.
-   Korrigert MTO = fast fasit for scoring.
-2. **AI-fanen:** last opp ISO-tegningen (PDF/bilde) eller importer en
-   PCF-fil. Appen bygger senterlinjegeometri (rør, bends, flenser,
-   ventiler, weldlets, grener) og viser den i 3D.
-3. **Avviksrapport:** viser automatisk hva som matcher MTO-en og hva som
-   avviker – med flagg for usikkerhet i stedet for gjetninger.
-4. **Eksport:** Excel/CSV/JSON (MTO), STEP (til Inventor), PCF.
+1. **Tegninger:** slipp inn PDF, bilde eller PCF. Finnes teksten i PDF-en, leses
+   MTO, prosessdata, mål og koordinater med én gang, uten AI.
+2. **MTO:** kontroller og rett. Listen kan også importeres fra Excel/CSV.
+3. **Enheter:** én rad per ventil, flens og støtte, med størrelse, temperatur,
+   isolasjonsklasse og linje.
+4. **3D-modell:** bygges fra PCF (eksakt) eller med AI fra tegningen. Avvik
+   mot MTO og mål vises som flagg, aldri som gjetninger.
+5. **Eksport:** Excel (Enheter, MTO, Prosessdata), STEP til Inventor, PCF, CSV, JSON.
 
-## To inngangsveier
+## Tre inngangsveier, i prioritert rekkefølge
 
-- **PCF-fil (ISOGEN):** 100 % deterministisk import, ingen AI-kall.
-- **ISO-tegning (PDF/bilde):** AI-vision + OCR → geometri.
+| Kilde | Lesing | Pålitelighet |
+|-------|--------|--------------|
+| PCF (ISOGEN) | Deterministisk | Eksakt geometri |
+| PDF med tekstlag | Deterministisk MTO og mål, AI bare for ruten | MTO eksakt, rute må kontrolleres |
+| Skann, håndskrift, strektekst | AI, valgfritt lest to ganger | Utkast, uenighet flagges |
 
 ## Kvalitetsscore
 
@@ -29,15 +31,17 @@ rekonstruerbare mot MTO-referansen. N/A = kan ikke verifiseres
 ## Teknisk
 
 - React/Vite frontend, Vercel-deploy fra main
-- AI: OpenRouter (Gemini 2.5 Flash anbefalt)
+- AI: OpenRouter, valgfri modell med bildestøtte
+- Tester: `cd frontend && npm test` (kun oppdiktede data, aldri kundetegninger)
+- Fase 3: se docs/FASE3_SPEC.md
 - Arkitekturprinsipp og prosjektregler: se CLAUDE.md
 - Måleprovenyen: _lengthSource-feltet dokumenterer hvor hver lengde
   kommer fra
 
 ## Bruk
 
-1. Sett OpenRouter API-nøkkel (nøkkel-ikonet)
-2. Opprett prosjekt (ProjectManager)
-3. MTO-fanen: les/importer → rett i tabellen → lagre
-4. AI-fanen: last tegning/PCF → analyser → se 3D og score
-5. Eksporter Excel + STEP
+1. Opprett prosjekt øverst til venstre
+2. Slipp inn tegning eller PCF
+3. Legg inn AI-nøkkel bare hvis tegningen mangler tekst, eller ruten skal bygges med AI
+4. Kontroller MTO og enheter, last ned Excel
+5. Bygg 3D og last ned STEP

@@ -1,526 +1,259 @@
-import { downloadStepFile } from "./services/stepExport";
-import { useState, useEffect, useRef, useCallback } from "react";
-import JSZip from "jszip";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
+import { downloadStepFile } from "./services/stepExport";
+import { downloadWorkbook, mtoRow } from "./services/workbookExport";
+import { buildUnits } from "./services/units";
+import { modelledItems } from "./services/analysis";
+import { parsePrimaryDN } from "./services/parseUtils";
+import { clearActiveProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
 import DrawingUploader from "./components/DrawingUploader";
+import LOMTabellUploader from "./components/LOMTabellUploader";
 import EditableTable from "./components/EditableTable";
-import Viewer3D from "./components/Viewer3D";
+import UnitsPanel from "./components/UnitsPanel";
+import ProcessPanel from "./components/ProcessPanel";
+import DiagnosticsPanel from "./components/DiagnosticsPanel";
+import ProjectManager from "./components/ProjectManager";
+import { toCad, toView } from "./services/cadSegments";
 import PCFEksport from "./components/PCFEksport";
 import DiffComparison from "./components/DiffComparison";
 import ResultsPanel from "./components/ResultsPanel";
-import LOMTabellUploader from "./components/LOMTabellUploader";
-import ProjectManager from "./components/ProjectManager";
-import {
-  getActiveProject,
-  getActiveProjectId,
-  saveProjectData,
-  saveProjectSetting,
-  updateProject,
-  exportProject,
-  importProject as importProjectFromStore,
-} from "./services/projectStore";
-import { IconMTO, IconPCF, IconAI, IconDiff, IconProjects, IconExport, IconImport, IconKey, IconLogo } from "./components/Icons";
+import { IconDiff, IconDrawing, IconKey, IconMTO, IconModel, IconPCF, IconUnits } from "./components/Icons";
 
-const EMPTY_DIAGNOSTICS = { 
-  lomIssues: [], extraIssues: [], topologyWarnings: [], 
-  ruleWarnings: [], continuityIssues: [], reconciliationStatus: 'unknown' 
-};
+// 3D-biblioteket er over halve appen. Det hentes først når det trengs.
+const Viewer3D = lazy(() => import("./components/Viewer3D"));
 
-function App() {
-  const [activeTab, setActiveTab] = useState("ai");
-  const [aiComponents, setAiComponents] = useState(null);
-  const [pcfComponents, setPcfComponents] = useState(null);
-  const [mtoComponents, setMtoComponents] = useState(null);
-  const [lomData, setLomData] = useState(null);
-  const [externalStandards, setExternalStandards] = useState(null);
-  const [diffComponentsA, setDiffComponentsA] = useState(null);
-  const [diffComponentsB, setDiffComponentsB] = useState(null);
+const EMPTY_DIAGNOSTICS = { lomIssues: [], extraIssues: [], topologyWarnings: [], ruleWarnings: [], continuityIssues: [], reconciliationStatus: "unknown" };
+const readSetting = (key, fallback) => localStorage.getItem(`mto3d_${key}`) ?? fallback;
+const defaultSettings = () => ({
+  model: readSetting("model", "google/gemini-2.5-flash-image"),
+  orientation: readSetting("orientation", "elevation"),
+  customStandards: readSetting("custom_standards", ""),
+  useOCR: readSetting("use_ocr", "true") === "true",
+  doubleRead: readSetting("double_read", "true") === "true",
+});
+const SETTING_STORAGE = { model: "model", orientation: "orientation", customStandards: "custom_standards", useOCR: "use_ocr", doubleRead: "double_read" };
+
+const VIEWS = [
+  { id: "drawing", label: "Tegninger", icon: IconDrawing, title: "Tegninger", lead: "Les inn isometrier og velg hva som skal hentes ut." },
+  { id: "mto", label: "MTO", icon: IconMTO, title: "Materialliste", lead: "Kontroller og rett. Denne listen er fasit for 3D-modellen og enhetene." },
+  { id: "units", label: "Enheter", icon: IconUnits, title: "Enheter", lead: "Ventiler, flenser og støtter som kan trenge isolasjonskasse." },
+  { id: "model", label: "3D-modell", icon: IconModel, title: "3D-modell", lead: "Rørtrase med retning og ytterdiameter, klar for Inventor." },
+  { id: "pcf", label: "PCF", icon: IconPCF, title: "PCF", lead: "Eksporter modellen som PCF." },
+  { id: "diff", label: "Sammenlign", icon: IconDiff, title: "Sammenlign", lead: "Finn forskjeller mellom to datasett." },
+];
+
+function saveFile(content, name, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export default function App() {
+  const [view, setView] = useState("drawing");
+  const [pages, setPages] = useState([]);
+  const [lomRows, setLomRows] = useState([]);
+  const [components, setComponents] = useState(null);
+  const [diagnostics, setDiagnostics] = useState(EMPTY_DIAGNOSTICS);
+  const [resultLom, setResultLom] = useState([]);
+  const [settings, setSettings] = useState(defaultSettings);
   const [asmeOn, setAsmeOn] = useState(true);
   const [showDimensions, setShowDimensions] = useState(false);
-  const [apiKey, setApiKey] = useState(localStorage.getItem("mto3d_openrouter_key") || "");
-  const [apiKeyOpen, setApiKeyOpen] = useState(false);
-  const [storageInfo, setStorageInfo] = useState("");
-  const [diagnostics, setDiagnostics] = useState(EMPTY_DIAGNOSTICS);
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem("mto3d_openrouter_key") || "");
+  const [viewerKey, setViewerKey] = useState(0);
+  const [diffA, setDiffA] = useState(null);
+  const [diffB, setDiffB] = useState(null);
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [toasts, setToasts] = useState([]);
+  const sources = useRef(new Map());
+  const keyInput = useRef(null);
 
-  /* ── NEW: Project state ────────────────────────────────────────── */
-  const [activeProject, setActiveProject] = useState(null);
+  // Appen starter med blankt ark. Da må heller ikke forrige prosjekt stå som aktivt,
+  // ellers overskriver autolagringen det med nye data.
+  const [started] = useState(() => { clearActiveProject(); return true; });
 
-  const navRef = useRef(null);
-  const indicatorRef = useRef(null);
-
-  /* ── Start fresh on every page load ──────────────────────── */
-  // Vi laster ikke inn gammelt prosjekt automatisk lenger.
-  // Brukeren starter med blank ark (0) og kan åpne et gammelt prosjekt via ProjectManager ved behov.
-
-  /* ── Storage info ──────────────────────────────────────────────── */
-
-  useEffect(() => {
-    if (navigator.storage && navigator.storage.estimate) {
-      navigator.storage.estimate().then(est => {
-        const usedMB = ((est.usage || 0) / 1024 / 1024).toFixed(1);
-        const quotaMB = ((est.quota || 0) / 1024 / 1024).toFixed(0);
-        setStorageInfo(`${usedMB} MB / ${quotaMB} MB`);
-      }).catch(() => setStorageInfo(""));
-    }
+  const notify = useCallback((text, tone = "ok") => {
+    const id = `${Date.now()}${Math.random()}`;
+    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === "ok" ? 4500 : 9000);
   }, []);
 
-  /* ── Tab indicator animation ───────────────────────────────────── */
-
-  useEffect(() => {
-    if (!navRef.current || !indicatorRef.current) return;
-    const activeBtn = navRef.current.querySelector('.segmented-tab.is-active');
-    if (activeBtn) {
-      const navRect = navRef.current.getBoundingClientRect();
-      const btnRect = activeBtn.getBoundingClientRect();
-      indicatorRef.current.style.left = (btnRect.left - navRect.left) + 'px';
-      indicatorRef.current.style.width = btnRect.width + 'px';
-      const colors = {
-        ai: 'linear-gradient(135deg, #a855f7, #6366f1)',
-        pcf: 'linear-gradient(135deg, #14b8a6, #06b6d4)',
-        lom: 'linear-gradient(135deg, #10b981, #22c55e)',
-        diff: 'linear-gradient(135deg, #10b981, #84cc16)'
-      };
-      indicatorRef.current.style.background = colors[activeTab] || colors.ai;
-    }
-  }, [activeTab]);
-
-  /* ── NEW: Auto-save to project when data changes ──────────────── */
-
-  useEffect(() => {
+  /* ── Lagring ───────────────────────────────────────────────────── */
+  const persist = useCallback((field, value) => {
     if (!getActiveProjectId()) return;
-    if (aiComponents) saveProjectData('aiComponents', aiComponents);
-  }, [aiComponents]);
+    try { saveProjectData(field, value); }
+    catch { notify("Prosjektet ble ikke lagret. Nettleserens lagringsplass er full.", "bad"); }
+  }, [notify]);
+  useEffect(() => { if (started) persist("mtoComponents", lomRows); }, [started, lomRows, persist]);
+  useEffect(() => { persist("pages", pages); }, [pages, persist]);
+  useEffect(() => { persist("aiComponents", components); }, [components, persist]);
+  useEffect(() => { persist("diagnostics", { ...diagnostics, resultLom }); }, [diagnostics, resultLom, persist]);
 
-  useEffect(() => {
-    if (!getActiveProjectId()) return;
-    if (lomData) saveProjectData('mtoComponents', lomData);
-  }, [lomData]);
-
-  useEffect(() => {
-    if (!getActiveProjectId()) return;
-    if (pcfComponents) saveProjectData('pcfComponents', pcfComponents);
-  }, [pcfComponents]);
-
-  useEffect(() => {
-    if (!getActiveProjectId()) return;
-    if (diffComponentsA) saveProjectData('diffA', diffComponentsA);
-  }, [diffComponentsA]);
-
-  useEffect(() => {
-    if (!getActiveProjectId()) return;
-    if (diffComponentsB) saveProjectData('diffB', diffComponentsB);
-  }, [diffComponentsB]);
-
-  useEffect(() => {
-    if (!getActiveProjectId()) return;
-    saveProjectSetting('asmeOn', asmeOn);
-  }, [asmeOn]);
-
-  useEffect(() => {
-    if (!getActiveProjectId()) return;
-    saveProjectSetting('showDimensions', showDimensions);
-  }, [showDimensions]);
-
-  /* ── NEW: Load project data into state ─────────────────────────── */
-
-  const loadProjectIntoState = (proj) => {
-    setActiveProject(proj);
-    setAiComponents(proj.data?.aiComponents || null);
-    setLomData(proj.data?.mtoComponents || null);
-    setPcfComponents(proj.data?.pcfComponents || null);
-    setDiffComponentsA(proj.data?.diffA || null);
-    setDiffComponentsB(proj.data?.diffB || null);
-    setDiagnostics(proj.data?.diagnostics || EMPTY_DIAGNOSTICS);
-    setAsmeOn(proj.settings?.asmeOn ?? true);
-    setShowDimensions(proj.settings?.showDimensions ?? false);
+  const changeSetting = (key, value) => {
+    setSettings((s) => ({ ...s, [key]: value }));
+    localStorage.setItem(`mto3d_${SETTING_STORAGE[key]}`, String(value));
+    saveProjectSetting(key, value);
   };
 
-  /* ── NEW: Handle project switch ────────────────────────────────── */
-
-  const handleProjectChange = useCallback((proj) => {
-    if (proj) {
-      loadProjectIntoState(proj);
-    } else {
-      // No project — reset all state
-      setActiveProject(null);
-      setAiComponents(null);
-      setLomData(null);
-      setPcfComponents(null);
-      setDiffComponentsA(null);
-      setDiffComponentsB(null);
-      setDiagnostics(EMPTY_DIAGNOSTICS);
-      setAsmeOn(true);
-      setShowDimensions(false);
-    }
-  }, []);
-
-  /* ── Existing handlers ─────────────────────────────────────────── */
-
-  const handleApiKeyChange = (e) => {
-    setApiKey(e.target.value);
-    localStorage.setItem("mto3d_openrouter_key", e.target.value.trim());
-  };
-
-  const updateComponents = (newData, setter) => setter(newData);
-
-  const exportToJSON = (data) => {
-    if (!data?.length) return alert("Ingen data å eksportere!");
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "MTO_Export.json";
-    a.click();
-  };
-
-  const exportToCSV = (data) => {
-    if (!data?.length) return alert("Ingen data å eksportere!");
-    const headers = Object.keys(data[0]);
-    const csv = [headers.join(','), ...data.map(r => headers.map(h => r[h] ?? '').join(','))].join('\n');
-    const blob = new Blob([csv], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "MTO_Export.csv";
-    a.click();
-  };
-
-  const exportToXLSX = (data) => {
-    if (!data?.length) return alert("Ingen data å eksportere!");
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "MTO");
-    XLSX.writeFile(wb, "MTO_Export.xlsx");
-  };
-
-  const exportSTEP = (data) => {
-    const ok = downloadStepFile(data, "MTO_Export.stp");
-    if (!ok) alert("Ingen brukbare koordinater funnet – ingenting å eksportere.");
-  };
-
-  const exportToZIP = async (data) => {
-    if (!data?.length) return alert("Ingen data å eksportere!");
-    try {
-      const zip = new JSZip();
-      zip.file("MTO_Export.json", JSON.stringify(data, null, 2));
-      const headers = Object.keys(data[0]);
-      const csv = [headers.join(','), ...data.map(r => headers.map(h => r[h] ?? '').join(','))].join('\n');
-      zip.file("MTO_Export.csv", csv);
-      const blob = await zip.generateAsync({ type: "blob" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "MTO_Pipeline_Package.zip";
-      a.click();
-    } catch (err) {
-      console.error("Feil ved opprettelse av ZIP:", err);
-      alert("Kunne ikke generere ZIP-fil.");
-    }
-  };
-
-  /* ── NEW: Real save screenshot (uses canvas snapshot) ──────────── */
-  /* Kept as placeholder for now — can be implemented later */
-  const handleSaveScreenshot = () => {
-    alert("Skjermbilde-funksjon kommer i neste versjon.");
-  };
-
-  /* ── NEW: Real save project ────────────────────────────────────── */
-  const handleSaveProject = () => {
-    if (!getActiveProjectId()) {
-      alert("Opprett et prosjekt først!");
+  const handleProjectChange = (proj, { created = false } = {}) => {
+    if (created && (lomRows.length || pages.length || components)) {
+      // Nytt prosjekt når noe allerede er lest inn: ta arbeidet med i stedet for å tømme arket.
+      persist("mtoComponents", lomRows); persist("pages", pages); persist("aiComponents", components);
+      persist("diagnostics", { ...diagnostics, resultLom });
+      notify("Prosjektet er opprettet med det du har lest inn.");
       return;
     }
-    // Auto-save already happens via useEffect, but force an update with timestamp
-    updateProject(getActiveProjectId(), { updatedAt: new Date().toISOString() });
-    alert("✅ Prosjekt lagret!");
+    const { resultLom: savedLom, ...savedDiagnostics } = proj?.data?.diagnostics || {};
+    sources.current.clear();
+    setPages(proj?.data?.pages || []);
+    setLomRows(proj?.data?.mtoComponents || []);
+    setComponents(proj?.data?.aiComponents || proj?.data?.pcfComponents || null);
+    setDiagnostics({ ...EMPTY_DIAGNOSTICS, ...savedDiagnostics });
+    setResultLom(savedLom || proj?.data?.mtoComponents || []);
+    setSettings({ ...defaultSettings(), ...Object.fromEntries(Object.entries(proj?.settings || {}).filter(([k, v]) => k in SETTING_STORAGE && v !== undefined)) });
+    setAsmeOn(proj?.settings?.asmeOn ?? true);
+    setShowDimensions(proj?.settings?.showDimensions ?? false);
   };
 
-  const handleResetView = () => {
-    // This is handled inside Viewer3D via a ref or event — placeholder
-    window.dispatchEvent(new CustomEvent('reset-view'));
+  /* ── Avledet ───────────────────────────────────────────────────── */
+  const units = useMemo(() => buildUnits(lomRows, pages), [lomRows, pages]);
+  const scoredLom = useMemo(() => modelledItems(resultLom), [resultLom]);
+  const reviewRows = lomRows.filter((r) => r._needsReview).length;
+  const counts = { drawing: pages.length, mto: lomRows.length, units: units.length, model: components?.length || 0 };
+
+  /* ── Eksport ───────────────────────────────────────────────────── */
+  const exportXlsx = (list) => { if (!downloadWorkbook({ units: list, rows: lomRows, pages }, "MTO_flow.xlsx")) notify("Ingen data å eksportere ennå.", "warn"); };
+  const csv = (rows) => `\ufeff${XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(rows))}`;
+  // [FASE 3-FIKS] F6: STEP-skriveren kjenner bare «DN200». «DN200xDN100» falt til 25 mm radius.
+  // PCF-skriveren slo på samme måte sifrene sammen til størrelse 200100.
+  const cadComponents = useMemo(() => (components || []).map((c) => { const dn = parsePrimaryDN(c.size_dn_nps); return dn ? { ...c, size_dn_nps: `DN${dn}` } : c; }), [components]);
+  // [FASE 3e] F9: visningen har Y opp, modellen har Z opp.
+  const viewComponents = useMemo(() => toView(components || []), [components]);
+  const exportStep = () => {
+    const unknown = components.filter((c) => c.component !== "Support" && !parsePrimaryDN(c.size_dn_nps)).length;
+    if (!downloadStepFile(toCad(components), "MTO_Export.stp")) notify("Ingen brukbare koordinater, så det ble ikke laget noen STEP-fil.", "warn");
+    else if (unknown) notify(`${unknown} komponenter mangler størrelse og fikk 50 mm diameter i STEP-filen. Rett dem i tabellen.`, "warn");
+  };
+  const exportZip = async () => {
+    const { default: JSZip } = await import("jszip");
+    const zip = new JSZip();
+    zip.file("MTO_Export.json", JSON.stringify(components, null, 2));
+    zip.file("MTO_Export.csv", csv(components.map(({ centre: _c, branch_points: _b, ...c }) => c)));
+    saveFile(await zip.generateAsync({ type: "blob" }), "MTO_Pipeline_Package.zip");
+  };
+  const screenshot = () => {
+    const canvas = document.querySelector(".viewer canvas");
+    if (!canvas) return;
+    // WebGL-bufferen tømmes etter hver ramme. Bildet må derfor hentes i samme ramme som tegningen.
+    requestAnimationFrame(() => canvas.toBlob((b) => (b ? saveFile(b, "3D-modell.png") : notify("Skjermbildet kunne ikke lagres.", "warn"))));
   };
 
-  const resultsProps = (data) => ({
-    components: data,
-    asmeOn,
-    onToggleAsme: () => setAsmeOn(p => !p),
-    showDimensions,
-    onToggleDimensions: () => setShowDimensions(p => !p),
-    onResetView: handleResetView,
-    onSaveScreenshot: handleSaveScreenshot,
-    onSaveProject: handleSaveProject,
-    onExportJSON: () => exportToJSON(data),
-    onExportCSV: () => exportToCSV(data),
-    onExportSTEP: () => exportSTEP(data),
-    onExportZIP: () => exportToZIP(data),
-    onExportXLSX: () => exportToXLSX(data),
-  });
-
-  /* ── Diagnostics UI (unchanged) ────────────────────────────────── */
-
-  const ReconciliationBadge = ({ status }) => {
-    if (status === 'safe') {
-      return <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--green)', fontWeight: 700, fontSize: '0.85rem' }}>🟢 Trygg</span>;
-    }
-    if (status === 'deviation') {
-      return <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#f87171', fontWeight: 700, fontSize: '0.85rem' }}>🔴 Avvik</span>;
-    }
-    return null;
-  };
-
-  const DiagnosticsPanel = ({ diagnostics }) => {
-    const { lomIssues = [], extraIssues = [], topologyWarnings = [], ruleWarnings = [], continuityIssues = [], reconciliationStatus } = diagnostics || {};
-    const hasAnyIssue = lomIssues.length || extraIssues.length || topologyWarnings.length || ruleWarnings.length || continuityIssues.length;
-
-    if (!hasAnyIssue) {
-      return (
-        <div className="card slim" style={{ marginBottom: '1rem', borderColor: 'var(--green-dk)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <p style={{ color: 'var(--green)', margin: 0 }}>MTO- og topologisjekk: ingen avvik funnet.</p>
-          <ReconciliationBadge status={reconciliationStatus} />
-        </div>
-      );
-    }
-
-    return (
-      <div className="card slim" style={{ marginBottom: '1rem', borderColor: 'var(--amber)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
-          <p style={{ color: 'var(--amber)', margin: 0, fontWeight: 600 }}>Avviksrapport</p>
-          <ReconciliationBadge status={reconciliationStatus} />
-        </div>
-        {lomIssues.length > 0 && (
-          <div style={{ marginBottom: (extraIssues.length || topologyWarnings.length || ruleWarnings.length || continuityIssues.length) ? '0.75rem' : 0 }}>
-            <p style={{ color: '#f97316', margin: 0, fontWeight: 600, marginBottom: '0.4rem' }}>🟠 Mangler i tegning ({lomIssues.length})</p>
-            <ul style={{ margin: 0, paddingLeft: '1.2rem', color: 'var(--text-dim)', fontSize: '0.85rem' }}>
-              {lomIssues.map((issue, i) => (
-                <li key={i}>Mangler {issue.missing}x <strong>{issue.component} {issue.size}</strong> (MTO: {issue.expected}, funnet i rute: {issue.found})</li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {extraIssues.length > 0 && (
-          <div style={{ marginBottom: (topologyWarnings.length || ruleWarnings.length || continuityIssues.length) ? '0.75rem' : 0 }}>
-            <p style={{ color: '#eab308', margin: 0, fontWeight: 600, marginBottom: '0.4rem' }}>🟡 Udefinert/ekstra i tegning ({extraIssues.length})</p>
-            <ul style={{ margin: 0, paddingLeft: '1.2rem', color: 'var(--text-dim)', fontSize: '0.85rem' }}>
-              {extraIssues.map((issue, i) => (
-                <li key={i}>{issue.extra} flere enn MTO for <strong>{issue.component} {issue.size}</strong> (MTO: {issue.expected}, funnet i rute: {issue.found}) — sjekk for dobbelttelling eller ekte tillegg</li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {topologyWarnings.length > 0 && (
-          <div style={{ marginBottom: (ruleWarnings.length || continuityIssues.length) ? '0.75rem' : 0 }}>
-            <p style={{ color: '#f59e0b', margin: 0, fontWeight: 600, marginBottom: '0.4rem' }}>Topologi ({topologyWarnings.length})</p>
-            <ul style={{ margin: 0, paddingLeft: '1.2rem', color: 'var(--text-dim)', fontSize: '0.85rem' }}>
-              {topologyWarnings.map((w, i) => <li key={i}>{w}</li>)}
-            </ul>
-          </div>
-        )}
-        {ruleWarnings.length > 0 && (
-          <div style={{ marginBottom: continuityIssues.length ? '0.75rem' : 0 }}>
-            <p style={{ color: '#f59e0b', margin: 0, fontWeight: 600, marginBottom: '0.4rem' }}>Regelsjekk ({ruleWarnings.length})</p>
-            <ul style={{ margin: 0, paddingLeft: '1.2rem', color: 'var(--text-dim)', fontSize: '0.85rem' }}>
-              {ruleWarnings.map((w, i) => <li key={i}>{w}</li>)}
-            </ul>
-          </div>
-        )}
-        {continuityIssues.length > 0 && (
-          <div>
-            <p style={{ color: '#f59e0b', margin: 0, fontWeight: 600, marginBottom: '0.4rem' }}>Kontinuitet – avvik før auto-korrigering ({continuityIssues.length})</p>
-            <ul style={{ margin: 0, paddingLeft: '1.2rem', color: 'var(--text-dim)', fontSize: '0.85rem' }}>
-              {continuityIssues.map((iss, i) => (
-                <li key={i}>Mellom <strong>{iss.currComp}</strong> og <strong>{iss.nextComp}</strong>: gap = {iss.gap} mm — {iss.suggestion}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <p style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.6rem', fontStyle: 'italic' }}>
-          Tips: bruk EditableTable til å legge til manglende komponenter manuelt, eller juster retning/lengde på eksisterende.
-        </p>
-      </div>
-    );
-  };
-
-  /* ── RENDER ────────────────────────────────────────────────────── */
+  const openKey = () => { setKeyOpen(true); setTimeout(() => keyInput.current?.focus(), 50); };
+  const current = VIEWS.find((v) => v.id === view);
+  const noModel = (
+    <div className="empty">
+      <h2>Ingen 3D-modell ennå</h2>
+      <p>Velg en tegning og bygg modellen med AI, eller importer en PCF-fil for eksakt geometri.</p>
+      <button type="button" className="btn btn-primary" onClick={() => setView("drawing")}>Gå til tegninger</button>
+    </div>
+  );
 
   return (
-    <div className="container">
-      <nav className="app-nav">
-        <div className="app-nav-brand">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-lg">
-            <IconLogo className="w-5 h-5 text-white" />
-          </div>
-          <div className="brand-text">
-            <span className="brand-title">MTO<em>.flow</em></span>
-            <span className="brand-subtitle">Pipeline Suite</span>
-          </div>
-        </div>
-        <div className="app-nav-actions">
-          {/* ── CHANGED: real export/import project buttons ── */}
-          <button className="nav-icon-btn" title="Exporter prosjekt" onClick={() => {
-            const id = getActiveProjectId();
-            if (!id) return alert("Ingen aktiv prosjekt å eksportere.");
-            const json = exportProject(id);
-            if (!json) return;
-            const blob = new Blob([json], { type: "application/json" });
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
-            a.download = "Prosjekt_backup.json";
-            a.click();
-          }}>
-            <IconExport className="w-4 h-4" />
+    <div className="shell">
+      <aside className="side">
+        <div className="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 20 L14 14 V5 L24 11" /><circle cx="14" cy="14" r="2.4" /></svg><span>MTO.flow</span></div>
+        <ProjectManager onProjectChange={handleProjectChange} />
+        <nav aria-label="Hovedmeny">
+          {VIEWS.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" className="nav-item" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>
+              <Icon /><span>{label}</span>{counts[id] > 0 && <b>{counts[id]}</b>}
+            </button>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <button type="button" className="nav-item" aria-expanded={keyOpen} onClick={() => (keyOpen ? setKeyOpen(false) : openKey())}>
+            <IconKey /><span>AI-nøkkel</span><i className={`dot ${apiKey ? "is-on" : ""}`} title={apiKey ? "Nøkkel lagt inn" : "Nøkkel mangler"} />
           </button>
-          <label className="nav-icon-btn" title="Importer prosjekt" style={{ cursor: "pointer" }}>
-            <IconImport className="w-4 h-4" />
-            <input type="file" accept=".json" style={{ display: "none" }} onChange={(e) => {
-              const file = e.target.files[0];
-              e.target.value = "";
-              if (!file) return;
-              file.text().then(text => {
-                const proj = importProjectFromStore(text);
-                if (!proj) return alert("Ugyldig prosjektfil (forventet backup-JSON).");
-                handleProjectChange(proj);
-                // [FASE 2b-fix] Oppdater ProjectManager-linjen (eget lokalt state).
-                window.dispatchEvent(new CustomEvent("mto3d-projects-changed"));
-              }).catch(err => alert("Import-feil: " + (err.message || "Ukjent feil")));
-            }} />
-          </label>
-          <span className="nav-divider" />
-          <span className="storage-pill">💾 {storageInfo}</span>
-          <div className="api-key-wrap">
-            <button className={`nav-icon-btn ${apiKeyOpen ? 'is-active' : ''}`} title="API-nøkkel" onClick={() => setApiKeyOpen(!apiKeyOpen)}>
-              <IconKey className="w-4 h-4" />
-            </button>
-            {apiKeyOpen && (
-              <div className="api-key-popover" style={{ position: 'absolute', top: 'calc(100% + 0.5rem)', right: 0, width: '300px', padding: '1rem', background: 'var(--glass-bg-2)', border: '1px solid var(--glass-border)', borderRadius: '12px', backdropFilter: 'blur(20px)', zIndex: 30 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', fontWeight: '600', marginBottom: '0.75rem' }}>
-                  <IconKey className="w-4 h-4" /> OpenRouter API
-                </div>
-                <input type="password" placeholder="sk-or-v1-..." value={apiKey} onChange={handleApiKeyChange} style={{ width: '100%', padding: '0.65rem', borderRadius: '8px', background: 'var(--panel)', border: '1px solid var(--border)', color: 'var(--text)', outline: 'none' }} />
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '0.5rem' }}>Lagres kun lokalt i nettleseren.</div>
-              </div>
-            )}
+          {keyOpen && (
+            <div className="key-box">
+              <label htmlFor="api-key">OpenRouter-nøkkel</label>
+              <input id="api-key" ref={keyInput} type="password" autoComplete="off" placeholder="sk-or-v1-…" value={apiKey}
+                onChange={(e) => { const v = e.target.value.trim(); setApiKey(v); localStorage.setItem("mto3d_openrouter_key", v); }} />
+              <p>Lagres bare i denne nettleseren. Trengs ikke for PDF-er med tekst.</p>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <main>
+        <header className="page-head">
+          <div><h1>{current.title}</h1><p>{current.lead}</p></div>
+          {view === "mto" && (
+            <div className="actions">
+              <LOMTabellUploader apiKey={apiKey} settings={settings} onNeedKey={openKey} onRows={setLomRows} notify={notify} />
+              {lomRows.length > 0 && <button type="button" className="btn" onClick={() => saveFile(csv(lomRows.map(mtoRow)), "MTO.csv", "text/csv")}>CSV</button>}
+              {lomRows.length > 0 && <button type="button" className="btn btn-primary" onClick={() => exportXlsx(units)}>Last ned Excel</button>}
+            </div>
+          )}
+          {view === "model" && components && <div className="actions"><button type="button" className="btn btn-primary" onClick={exportStep}>Last ned STEP til Inventor</button></div>}
+        </header>
+
+        {/* Holdes montert, slik at valgte sider og pågående lesing overlever et fanebytte. */}
+        <div hidden={view !== "drawing"}>
+          <DrawingUploader apiKey={apiKey} onNeedKey={openKey} pages={pages} sources={sources} lomRows={lomRows} settings={settings} onSetting={changeSetting}
+            onPages={setPages} onRows={setLomRows} notify={notify} onGoTo={setView}
+            onResult={(c, d, lom) => { setComponents(c); setDiagnostics({ ...EMPTY_DIAGNOSTICS, ...d }); setResultLom(lom); }} />
+        </div>
+
+        {view === "mto" && (lomRows.length ? (
+          <>
+            {reviewRows > 0 && <p className="notice">{reviewRows} av {lomRows.length} rader må kontrolleres mot tegningen før tallene brukes.</p>}
+            <ProcessPanel pages={pages} />
+            <EditableTable data={lomRows} enableGrouping onDataChange={setLomRows} />
+          </>
+        ) : (
+          <div className="empty">
+            <h2>Ingen MTO ennå</h2>
+            <p>Les inn en tegning, eller importer listen fra Excel.</p>
+            <button type="button" className="btn btn-primary" onClick={() => setView("drawing")}>Les inn en tegning</button>
           </div>
-        </div>
-      </nav>
+        ))}
 
-      <header className="hero-copy">
-        <h1 className="hero-title">
-          <span className="hero-title-accent">Pipeline Intelligence</span><br />
-          Konvertert til 3D på minutter
-        </h1>
-        <div className="hero-badges">
-          <span className="hero-badge">ASME B36.10</span>
-          <span className="hero-badge">PCF ↔ STEP</span>
-          <span className="hero-badge">AI + OCR</span>
-          <span className="hero-badge">Prosjekt-lagring</span>
-        </div>
-      </header>
+        {view === "units" && <UnitsPanel units={units} onExport={exportXlsx} onGoTo={setView} />}
 
-      {/* ── NEW: ProjectManager renders here ──────────────────────── */}
-      <ProjectManager onProjectChange={handleProjectChange} />
+        {view === "model" && (components ? (
+          <>
+            <DiagnosticsPanel diagnostics={diagnostics} />
+            <div className="viewer">
+              <Suspense fallback={<div className="progress" role="status"><span className="progress-bar" />Henter 3D-visningen</div>}>
+                <Viewer3D key={viewerKey} components={viewComponents} asmeOn={asmeOn} onToggleAsme={() => setAsmeOn((p) => !p)} />
+              </Suspense>
+            </div>
+            <div className="results">
+              <ResultsPanel components={components} lomItems={scoredLom} continuityIssues={diagnostics.continuityIssues} topologyWarnings={diagnostics.topologyWarnings}
+                asmeOn={asmeOn} onToggleAsme={() => setAsmeOn((p) => !p)} showDimensions={showDimensions} onToggleDimensions={() => setShowDimensions((p) => !p)}
+                onResetView={() => setViewerKey((k) => k + 1)} onSaveScreenshot={screenshot}
+                onSaveProject={() => notify(getActiveProjectId() ? "Prosjektet lagres automatisk." : "Opprett et prosjekt øverst til venstre for å lagre.", getActiveProjectId() ? "ok" : "warn")}
+                onExportJSON={() => saveFile(JSON.stringify(components, null, 2), "MTO_Export.json", "application/json")}
+                onExportCSV={() => saveFile(csv(components.map(({ centre: _c, branch_points: _b, ...c }) => c)), "MTO_Export.csv", "text/csv")} onExportSTEP={exportStep} onExportZIP={exportZip} />
+            </div>
+            <EditableTable data={components} onDataChange={setComponents} />
+          </>
+        ) : noModel)}
 
-      {/* ── Vis fanene alltid, slik at brukeren kan starte en ny skanning umiddelbart ── */}
-      <nav className="segmented-tabs" ref={navRef} style={{ display: "flex", justifyContent: "center", marginBottom: "2.5rem", flexWrap: "wrap" }}>
-            <div className="segmented-indicator" ref={indicatorRef} />
-            <button className={`segmented-tab ${activeTab === "lom" ? "is-active" : ""}`} onClick={() => setActiveTab("lom")}>
-              📋 MTO Tabell{lomData ? " ✓" : ""}
-            </button>
-            <button className={`segmented-tab ${activeTab === "ai" ? "is-active" : ""}`} onClick={() => setActiveTab("ai")}>
-              <span className="ai-icon-premium"><IconAI className="w-4 h-4" /></span> AI Tegning
-            </button>
-            <button className={`segmented-tab ${activeTab === "pcf" ? "is-active" : ""}`} onClick={() => setActiveTab("pcf")}>
-              <IconPCF className="w-4 h-4" /> PCF Eksport
-            </button>
-            <button className={`segmented-tab ${activeTab === "diff" ? "is-active" : ""}`} onClick={() => setActiveTab("diff")}>
-              <IconDiff className="w-4 h-4" /> Avvikssjekk
-            </button>
-          </nav>
+        {view === "pcf" && (components ? <PCFEksport components={cadComponents} /> : noModel)}
+        {view === "diff" && (
+          <>
+            <DiffComparison onDataA={setDiffA} onDataB={setDiffB} />
+            {diffA && diffB && <><EditableTable data={diffA} onDataChange={setDiffA} /><EditableTable data={diffB} onDataChange={setDiffB} /></>}
+          </>
+        )}
+      </main>
 
-          {activeTab === "lom" && (
-            <section>
-              <LOMTabellUploader
-                apiKey={apiKey}
-                model={activeProject?.settings?.model || "google/gemini-2.5-flash-lite"}
-                onLOMReady={(items) => setLomData(items)}
-              />
-              {lomData && (
-                <div className="mt-8">
-                  <div className="card slim" style={{ marginBottom: '1rem', borderColor: 'var(--green-dk)' }}>
-                    <p style={{ color: 'var(--green)', margin: 0, fontWeight: 600 }}>
-                      MTO-tabell lest ({lomData.length} komponenter)
-                    </p>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginTop: '0.3rem' }}>
-                      Denne listen brukes automatisk som Steg 1 når du går til AI-fanen — ingen ny MTO-lesing der.
-                    </p>
-                  </div>
-                  <EditableTable data={lomData} enableGrouping={true} onDataChange={(newData) => setLomData(newData)} />
-                  <div className="export-btns" style={{ marginTop: '1rem' }}>
-                    <button className="btn btn-green" onClick={() => exportToJSON(lomData)}>📥 JSON</button>
-                    <button className="btn btn-blue" onClick={() => exportToCSV(lomData)}>📊 CSV</button>
-                    <button className="btn btn-teal" onClick={() => exportToXLSX(lomData)}>📋 Excel</button>
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
-          {activeTab === "ai" && (
-            <section>
-              {/* ── CHANGED: pass project settings to DrawingUploader ── */}
-              <DrawingUploader
-                onComponentsReady={(components) => setAiComponents(components)}
-                onDiagnostics={(d) => setDiagnostics(d || EMPTY_DIAGNOSTICS)}
-                apiKey={apiKey}
-                externalLomItems={lomData}
-                externalStandards={externalStandards}
-                projectSettings={{
-                  model: activeProject?.settings?.model || localStorage.getItem("mto3d_model") || "google/gemini-2.5-flash-image",
-                  orientation: activeProject?.settings?.orientation || localStorage.getItem("mto3d_orientation") || "elevation",
-                  customStandards: activeProject?.settings?.customStandards || '',
-                }}
-                onSettingsChange={(key, value) => saveProjectSetting(key, value)}
-              />
-              {aiComponents && (
-                <>
-                  <DiagnosticsPanel diagnostics={diagnostics} />
-                  <EditableTable data={aiComponents} onDataChange={(newData) => updateComponents(newData, setAiComponents)} />
-                  <Viewer3D components={aiComponents} asmeOn={asmeOn} onToggleAsme={() => setAsmeOn(p => !p)} />
-                  <ResultsPanel
-  {...resultsProps(aiComponents)}
-  aiMessage={`✅ AI fant ${aiComponents.length} komponenter fra tegningen!`}
-  lomItems={lomData}
-  continuityIssues={diagnostics?.continuityIssues || []}
-  topologyWarnings={diagnostics?.topologyWarnings || []}
-/>
-                </>
-              )}
-            </section>
-          )}
-
-          {activeTab === "pcf" && (
-            <section>
-              <PCFEksport components={pcfComponents || aiComponents || mtoComponents} />
-              {(pcfComponents || aiComponents || mtoComponents) && (
-                <div className="mt-8">
-                  <EditableTable data={pcfComponents || aiComponents || mtoComponents} onDataChange={(newData) => updateComponents(newData, setPcfComponents)} />
-                  <Viewer3D components={pcfComponents || aiComponents || mtoComponents} asmeOn={asmeOn} onToggleAsme={() => setAsmeOn(p => !p)} />
-                  <ResultsPanel {...resultsProps(pcfComponents || aiComponents || mtoComponents)} />
-                </div>
-              )}
-            </section>
-          )}
-
-          {activeTab === "diff" && (
-            <section>
-              <DiffComparison onDataA={setDiffComponentsA} onDataB={setDiffComponentsB} />
-              {diffComponentsA && diffComponentsB && (
-                <div className="mt-8 space-y-6">
-                  <p className="text-green-400 mb-4">✅ Begge datasett lastet.</p>
-                  <EditableTable data={diffComponentsA} onDataChange={(newData) => updateComponents(newData, setDiffComponentsA)} />
-                  <EditableTable data={diffComponentsB} onDataChange={(newData) => updateComponents(newData, setDiffComponentsB)} />
-                </div>
-              )}
-            </section>
-          )}
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => <div key={t.id} className={`toast toast-${t.tone}`}>{t.text}<button type="button" aria-label="Lukk" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>×</button></div>)}
+      </div>
     </div>
   );
 }
-
-export default App;
