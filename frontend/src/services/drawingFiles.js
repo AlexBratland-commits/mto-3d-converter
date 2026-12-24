@@ -1,5 +1,7 @@
 import * as pdfjsLib from "pdfjs-dist";
 import { readPageContent, readPageDeterministic } from "./pdfTextLayer.js";
+import { readPageStrokes } from "./pdfVectors.js";
+import { solveIsoRoute } from "./isoRoute.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -27,4 +29,10 @@ export async function readDrawingFile(file, onPage) {
       label: pdf.numPages > 1 ? `${file.name.replace(/\.pdf$/i, "")}, side ${n}` : file.name.replace(/\.pdf$/i, ""), ...result,
     }, { page });
   }
+}
+
+/** [FASE 4] Rørruten fra strekene på siden. Kaster RouteError når den ikke kan beregnes sikkert. */
+export async function readDrawingRoute({ page }, mtoRows) {
+  const content = await readPageContent(page, pdfjsLib.Util);
+  return solveIsoRoute({ ...content, strokes: await readPageStrokes(page, pdfjsLib) }, mtoRows);
 }

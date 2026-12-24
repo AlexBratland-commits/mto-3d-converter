@@ -1,9 +1,10 @@
 /* Avviksrapport: hva i 3D-modellen som ikke stemmer med MTO eller geometrien. */
 export default function DiagnosticsPanel({ diagnostics }) {
-  const { lomIssues, extraIssues, topologyWarnings, ruleWarnings, continuityIssues, reconciliationStatus } = diagnostics;
+  const { lomIssues, extraIssues, topologyWarnings, ruleWarnings, continuityIssues, drawingNotes = [], reconciliationStatus } = diagnostics;
   const groups = [
     ["Mangler i modellen", lomIssues.map((i) => `${i.missing} × ${i.component} ${i.size} (MTO ${i.expected}, funnet ${i.found})`)],
     ["Ikke i MTO", extraIssues.map((i) => `${i.extra} × ${i.component} ${i.size}. Dobbelttelling eller reelt tillegg?`)],
+    ["Lest fra tegningen", drawingNotes],
     ["Topologi", topologyWarnings],
     ["Regler", ruleWarnings],
     ["Hull mellom deler", continuityIssues.map((i) => `${i.currComp} til ${i.nextComp}: ${i.gap} mm. ${i.suggestion}`)],

@@ -59,7 +59,7 @@ function boreToSize(raw, unit) {
 }
 
 // Himmelretning når delen er innen 5° fra en akse. Ellers null – retningen ligger uansett i koordinatene.
-function axisDirection(a, b) {
+export function axisDirection(a, b) {
   const d = sub(b, a), l = len(d);
   if (l < JOIN_MM) return null;
   const i = [0, 1, 2].find((k) => Math.abs(d[k]) / l > Math.cos((5 * Math.PI) / 180));
@@ -162,7 +162,7 @@ const onSegment = (p, a, b) => {
 };
 
 /** Går gjennom ruten fra en fri ende og setter connects_from + flytretning. */
-function connect(parts, joints) {
+export function connect(parts, joints) {
   const nodes = createNodes();
   parts.forEach((p) => { p._nodes = [p.component === "Weldlet" || p.component === "Support" ? null : nodes.node(p.a), p.component === "Support" ? null : nodes.node(p.b), ...p._extra.map(nodes.node)]; });
   joints.forEach((pts) => { const ids = pts.map(nodes.node); ids.slice(1).forEach((i) => nodes.join(ids[0], i)); });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { readDrawingFile } from "../services/drawingFiles";
+import { readDrawingFile, readDrawingRoute } from "../services/drawingFiles";
+import { RouteError } from "../services/isoRoute";
 import { renderRegions, renderThumbnail, REGIONS } from "../services/drawingRaster";
 import { analyzeRoute, analyzePcf, runOCR } from "../services/analysis";
 import { readMtoWithAI } from "../services/mtoReader";
@@ -45,6 +46,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
   const [busy, setBusy] = useState("");
   const [dragging, setDragging] = useState(false);
   const [originKey, setOriginKey] = useState("local");
+  const [directFail, setDirectFail] = useState(null);
   const inputRef = useRef(null);
   const pcfRef = useRef(null);
 
@@ -120,6 +122,35 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
     setBusy("");
     if (failed.length) notify(failed.slice(0, 3).join(" "), "bad");
     if (failed.length < pending.length) onGoTo("mto");
+  };
+
+  const directPage = active && !active.isImage && active.hasTextLayer && directFail?.key !== active.key;
+
+  // [FASE 4] Ruten regnes ut fra strekene og målene i PDF-en. Ingen AI og ingen nøkkel.
+  const buildDirect = async () => {
+    if (!active) return;
+    setBusy("Leser rørruten fra tegningen");
+    try {
+      const own = rowsFor(active.key);
+      const { components: parsed, warnings, checks, origin } = await readDrawingRoute(sources.current.get(active.key), own);
+      if (originKey !== "local") {
+        parsed.forEach((c) => {
+          ["x", "y", "z"].forEach((k) => { c[`start_${k}`] += origin[k]; c[`end_${k}`] += origin[k]; });
+          if (c.centre) c.centre = [c.centre[0] + origin.x, c.centre[1] + origin.y, c.centre[2] + origin.z];
+        });
+      }
+      const off = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.actual} mm i modellen, ${c.expected} mm i materiallisten.`);
+      const { components, diagnostics } = analyzePcf(parsed, [], own);
+      diagnostics.drawingNotes = [...warnings, ...off];
+      onResult(components, diagnostics, own);
+      notify(`${components.length} deler lest fra tegningen uten AI. ${checks.length - off.length} av ${checks.length} kontroller stemmer.`, off.length ? "bad" : "ok");
+      onGoTo("model");
+    } catch (err) {
+      if (!(err instanceof RouteError)) console.error("Ruten kunne ikke leses:", err);
+      setDirectFail({ key: active.key, reason: err instanceof RouteError ? err.message : "Ruten kunne ikke leses direkte fra denne tegningen." });
+    } finally {
+      setBusy("");
+    }
   };
 
   const build3D = async () => {
@@ -232,7 +263,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
 
             <section className="panel">
               <h3>2. Bygg 3D-modell</h3>
-              <p>{active ? <>AI følger rørtraseen på <strong>{active.label}</strong>. {active.dimensions.length > 0 && `${active.dimensions.length} måltall fra PDF-en brukes som kontroll.`}</> : "Velg en rørisometri over."}</p>
+              <p>{directPage ? <>Rørruten på <strong>{active.label}</strong> regnes ut fra strekene og målene i PDF-en, uten AI.</> : active ? <>{directFail?.key === active.key && `${directFail.reason} `}AI følger rørtraseen på <strong>{active.label}</strong>. {active.dimensions.length > 0 && `${active.dimensions.length} måltall fra PDF-en brukes som kontroll.`}</> : "Velg en rørisometri over."}</p>
               {active?.coordinates.length > 0 && (
                 <label className="field"><span>Startpunkt</span>
                   <select value={originKey} onChange={(e) => setOriginKey(e.target.value)}>
@@ -242,7 +273,8 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
                 </label>
               )}
               <div className="actions">
-                <button type="button" className="btn btn-primary" onClick={build3D} disabled={!!busy || !active}>Bygg 3D med AI</button>
+                {directPage && <button type="button" className="btn btn-primary" onClick={buildDirect} disabled={!!busy}>Bygg 3D</button>}
+                <button type="button" className={`btn ${directPage ? "" : "btn-primary"}`} onClick={build3D} disabled={!!busy || !active}>Bygg 3D med AI</button>
               </div>
             </section>
           </div>
