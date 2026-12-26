@@ -56,13 +56,62 @@ export function toSegments(components = []) {
   });
 }
 
+/* [FASE 5-FIKS] Delene skal henge sammen i visning og STEP. Bare kopien endres. */
+const GASKET_MIN = 1, GASKET_MAX = 10, ROUNDING = 1.5;
+const isType = (c, re) => re.test(c.component || "");
+const setEnd = (c, side, p) => ({ ...c, [`${side}_x`]: p[0], [`${side}_y`]: p[1], [`${side}_z`]: p[2] });
+
+export function joinParts(components = []) {
+  const out = components.map((c) => ({ ...c }));
+  const at = new Map(out.map((c, i) => [c.id, i]));
+  const gaskets = [];
+  components.forEach((c, i) => {
+    const k = at.get(c.connects_from);
+    if (k === undefined || k === i || isType(c, /support|weldlet|instrument|penetration/i)) return;
+    const from = components[k], a = startOf(c);
+    if (isType(from, /support|instrument|penetration/i)) return;
+    const ends = [["end", endOf(from)], ["start", startOf(from)], ...(from.branch_points || []).map((p) => [null, p])];
+    const [side, p] = ends.sort((x, y) => len(sub(x[1], a)) - len(sub(y[1], a)))[0];
+    const gap = len(sub(a, p));
+    if (!(gap > 1e-6)) return;
+    if (gap <= ROUNDING && isType(c, /^pipe$/i)) { out[i] = setEnd(out[i], "start", p); return; }
+    if (gap <= ROUNDING && side && isType(from, /^pipe$/i)) { out[k] = setEnd(out[k], side, a); return; }
+    if (gap < GASKET_MIN || gap > GASKET_MAX || ![c, from].some((x) => isType(x, /flange|valve/i))) return;
+    const flange = [from, c].find((x) => isType(x, /flange/i) && x.size_dn_nps) || c;
+    gaskets.push({ id: `${c.id}-pakning`, component: "Pakning", size_dn_nps: flange.size_dn_nps, start_x: p[0], start_y: p[1], start_z: p[2], end_x: a[0], end_y: a[1], end_z: a[2] });
+  });
+  return [...out, ...gaskets];
+}
+
+/** Hvilken ende av flensen som har skiven, og hvilken ende av reduksjonen som er størst. */
+function orient(c, all) {
+  const flange = isType(c, /flange/i), reducer = isType(c, /reducer/i);
+  if (!flange && !reducer) return c;
+  const touching = (p) => all.filter((x) => x !== c && !isType(x, /support/i) && [startOf(x), endOf(x), ...(x.branch_points || [])].some((q) => len(sub(p, q)) <= ROUNDING));
+  const [s, e] = [touching(startOf(c)), touching(endOf(c))];
+  if (flange) {
+    const bolted = (list) => list.some((x) => isType(x, /pakning|valve|flange/i));
+    const welded = (list) => list.some((x) => !isType(x, /pakning|valve|flange/i));
+    const face = welded(s) || (bolted(e) && !bolted(s)) ? "end" : welded(e) || (bolted(s) && !bolted(e)) ? "start" : null;
+    return { ...c, _face: face };
+  }
+  const [big, small] = String(c.size_dn_nps).split("x").map(parsePrimaryDN);
+  const has = (list, dn) => dn && list.some((x) => parsePrimaryDN(x.size_dn_nps) === dn);
+  return { ...c, _smallAtStart: !!small && small !== big && (has(s, small) || has(e, big)) && !has(s, big) };
+}
+
+const branchSize = (c) => {
+  const second = String(c.size_dn_nps || "").split("x")[1];
+  return second && (/-g\d+$/.test(String(c.id)) || isType(c, /weldlet/i)) ? { ...c, size_dn_nps: second } : null;
+};
+
 const primary = (c) => { const dn = parsePrimaryDN(c.size_dn_nps); return dn ? { ...c, size_dn_nps: `DN${dn}` } : c; };
 
 /** STEP: hver del med primærstørrelsen den tegnes med. Teens gren får grenens størrelse. */
 export function toCad(components = []) {
-  return toSegments(components).map((c) => {
-    const branch = /-g\d+$/.test(String(c.id)) && String(c.size_dn_nps).split("x")[1];
-    if (branch) return { ...c, size_dn_nps: branch };
+  return toSegments(joinParts(components)).map((c) => {
+    const branch = branchSize(c);
+    if (branch) return branch;
     // F10: STEP-skriveren ganger radius med 1,2 for alt som heter «Reducer». Med et nøytralt
     // navn får delen ytterdiameteren til den største enden.
     return primary(/reducer/i.test(c.component || "") ? { ...c, component: "Overgang" } : c);
@@ -71,7 +120,8 @@ export function toCad(components = []) {
 
 /** F9: modellen har Z opp, three.js har Y opp. Bare kopien til visningen roteres. */
 export function toView(components = []) {
-  return toSegments(components).map((c) => ({
+  const joined = joinParts(components);
+  return toSegments(joined.map((c) => orient(c, joined))).map((c) => branchSize(c) || c).map((c) => ({
     ...c, start_y: c.start_z, start_z: -c.start_y, end_y: c.end_z, end_z: -c.end_y,
   }));
 }

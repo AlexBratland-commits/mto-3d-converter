@@ -1,0 +1,21 @@
+# Fase 5 – Delene henger sammen i 3D og STEP
+
+Bestilt av eier: «Rørene må henge fast i hverandre». Åpner én frossen fil: `PipeComponent.jsx`
+(bare geometrien til rette deler, flens, reduksjon og olet). De andre frosne filene er urørt.
+Koordinater, lengder og kontroller i modellen endres IKKE. Alt gjelder kopien til visning/STEP.
+
+## Krav
+- 5a Visning: hver del fyller hele lengden mellom start og slutt. Flens = hals + skive mot
+  flensesiden. Reduksjon går fra stor til liten ende med naboenes diameter. Rette deler har plane ender.
+- 5b Pakning: åpning på 1–10 mm mellom to koblede deler der minst én er flens eller ventil, fylles
+  med en «Pakning» med rørets diameter. Lengden er åpningen i modellen, aldri et antatt mål.
+- 5c Avrunding: et rør som slutter inntil 1,5 mm fra naboen, trekkes helt inntil i kopien.
+- 5d Olet og T-gren tegnes med grenens størrelse, ikke hovedrørets.
+- 5e Størrelse på flens uten størrelse i listen leses fra etiketten («1x3/4"ND») når den står der.
+  Ellers fortsatt ukjent og flagget.
+
+## PASS
+- Alle STEP-solider i hver tegning utgjør ÉN sammenhengende gruppe (avstand ≤ 0,01 mm), alle gyldige.
+- Olet DN200xDN25 har OD 33,4 i STEP.
+- Koordinatene i `components` er uendret for alle godkjente tegninger.
+- Ingen synlige hull i nettleseren.

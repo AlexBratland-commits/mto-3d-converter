@@ -136,13 +136,17 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       if (originKey !== "local") {
         parsed.forEach((c) => {
           ["x", "y", "z"].forEach((k) => { c[`start_${k}`] += origin[k]; c[`end_${k}`] += origin[k]; });
-          if (c.centre) c.centre = [c.centre[0] + origin.x, c.centre[1] + origin.y, c.centre[2] + origin.z];
+          const shift = (p) => [p[0] + origin.x, p[1] + origin.y, p[2] + origin.z];
+          if (c.centre) c.centre = shift(c.centre);
+          if (c.branch_points) c.branch_points = c.branch_points.map(shift); // [FASE 5-FIKS]
         });
       }
       const off = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.actual} mm i modellen, ${c.expected} mm i materiallisten.`);
-      const { components, diagnostics } = analyzePcf(parsed, [], own);
+      // [FASE 5-FIKS] Størrelse lest fra etiketten gjelder også når delene telles mot listen.
+      const compared = own.map((r) => (r.size_dn_nps ? r : { ...r, size_dn_nps: parsed.find((c) => c.item_no && c.item_no === String(r.item_no))?.size_dn_nps || r.size_dn_nps }));
+      const { components, diagnostics } = analyzePcf(parsed, [], compared);
       diagnostics.drawingNotes = [...warnings, ...off];
-      onResult(components, diagnostics, own);
+      onResult(components, diagnostics, compared);
       notify(`${components.length} deler lest fra tegningen uten AI. ${checks.length - off.length} av ${checks.length} kontroller stemmer.`, off.length ? "bad" : "ok");
       onGoTo("model");
     } catch (err) {

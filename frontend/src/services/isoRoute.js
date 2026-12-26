@@ -602,6 +602,10 @@ function readPositions(block, mto, boxes) {
   const r = row(m[1]);
   if (!r) return [];
   const type = normalizeComponentName(r.component);
+  // [FASE 5-FIKS] «1x3/4"ND» i etiketten gir størrelsen når raden i listen mangler den.
+  const nd = block.lines.slice(1).map((l) => l.str.match(/^([\d./ ]+)"?x([\d./ ]+)"ND\b/)).find(Boolean);
+  const size = !r.size_dn_nps && nd ? normalizeSizeToDN(`${nd[1]}"x${nd[2]}"`) : "";
+  if (size) return [{ nr: m[1], row: { ...r, size_dn_nps: size }, type }];
   if (support) return type === "Support" ? [{ nr: m[1], row: r, type, support: true }] : [];
   return ["Valve", "Flange", "Reducer", "Weldlet", "Tee", "Bend", "Plug", "Cap", "Spectacle Blind"].includes(type) ? [{ nr: m[1], row: r, type }] : [];
 }

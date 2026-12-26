@@ -2,7 +2,7 @@ import { useRef, useState, useMemo } from "react";
 import * as THREE from "three";
 import { Html } from "@react-three/drei";
 
-const ASME_OD = { 50:60.3, 80:88.9, 100:114.3, 150:168.3, 200:219.1, 250:273.0, 300:323.9, 350:355.6, 400:406.4, 450:457.2, 500:508.0, 600:609.6 };
+const ASME_OD = { 15:21.3, 20:26.7, 25:33.4, 40:48.3, 50:60.3, 80:88.9, 100:114.3, 150:168.3, 200:219.1, 250:273.0, 300:323.9, 350:355.6, 400:406.4, 450:457.2, 500:508.0, 600:609.6 };
 const ASME_BEND_RADIUS_LR = { 50:76, 80:114, 100:152, 150:229, 200:305, 250:381, 300:457, 350:533, 400:610, 450:686, 500:762, 600:914 };
 
 function parseDN(s) { if (!s) return null; const m = String(s).match(/DN\s*(\d+)/i); return m ? parseInt(m[1]) : null; }
@@ -77,8 +77,12 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
   const dn = parseDN(component.size_dn_nps);
   
   // Fiks 1: Redusert skaleringsfaktor for tynnere rør (0.35 i stedet for 0.75)
-  const radius = asmeOn && dn ? (getOD(dn) / 2) * 0.35 : (dn ? (dn / 2) * 1.0 : 30);
+  const radius = asmeOn && dn ? (getOD(dn) / 2) * 0.35 : (dn ? (dn / 2) * 1.0 : asmeOn ? 10 : 30); // [FASE 5-FIKS] ukjent størrelse skal ikke dominere
   
+  // [FASE 5-FIKS] Liten ende av reduksjonen har naborørets diameter.
+  const smallDn = parseDN(String(component.size_dn_nps || '').split('x')[1]);
+  const smallRadius = smallDn ? (asmeOn ? (getOD(smallDn) / 2) * 0.35 : smallDn / 2) : radius * 0.65;
+
   const insulationThickness = (component.insulation_thickness_mm || 0) / 2;
 
   const start = new THREE.Vector3(component.start_x || 0, component.start_y || 0, component.start_z || 0);
@@ -125,8 +129,12 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
       position = midPoint;
       quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
     } else if (asmeOn && type === 'flange') {
-      const h = Math.min(length, Math.max(radius * 0.6, 10));
-      geometry = <cylinderGeometry args={[radius * 1.35, radius * 1.35, h, 32]} />;
+      // [FASE 5-FIKS] Hals og skive fyller hele lengden. Skivetykkelsen er et symbol, ikke et mål.
+      const h = Math.min(length, Math.max(radius * 0.6, 10)), R = radius * 1.7, half = length / 2;
+      const profile = component._face === 'end' ? [[0, -half], [radius, -half], [radius * 1.2, half - h], [R, half - h], [R, half], [0, half]]
+        : component._face === 'start' ? [[0, -half], [R, -half], [R, -half + h], [radius * 1.2, -half + h], [radius, half], [0, half]]
+          : [[0, -half], [R, -half], [R, half], [0, half]];
+      geometry = <latheGeometry args={[profile.map(([x, y]) => new THREE.Vector2(x, y)), 32]} />;
       position = midPoint;
       quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
     } else if (asmeOn && type === 'valve') {
@@ -135,14 +143,22 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
       position = midPoint;
       quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), end.clone().sub(start).normalize());
     } else if (asmeOn && type === 'reducer') {
-      geometry = <cylinderGeometry args={[radius * 0.65, radius * 1.3, length, 32]} />;
+      geometry = <cylinderGeometry args={component._smallAtStart ? [radius, smallRadius, length, 32] : [smallRadius, radius, length, 32]} />;
       position = midPoint;
       quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
     } else if (asmeOn && type === 'weldlet') {
-      geometry = <sphereGeometry args={[radius * 0.8, 16, 16]} />;
-      position = start;
+      // [FASE 5-FIKS] Fra hovedrøret og helt ut til grenen.
+      geometry = <cylinderGeometry args={[radius, radius * 1.5, length, 32]} />;
+      position = midPoint;
+      quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
+    } else if (component.component !== 'Bue') {
+      // [FASE 5-FIKS] Plane ender, så rette deler møtes uten innsnevring. Buebiter beholder runde ender.
+      geometry = <cylinderGeometry args={[radius, radius, length, 32]} />;
+      position = midPoint;
+      quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
     } else {
-      const capLen = Math.max(0.1, length - radius * 2);
+      // Buebitene går litt inn i hverandre, så bendet blir glatt.
+      const capLen = length;
       geometry = <capsuleGeometry args={[radius, capLen, 16, 32]} />;
       position = midPoint;
       quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
