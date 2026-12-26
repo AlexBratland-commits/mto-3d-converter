@@ -346,3 +346,10 @@ export function detectDuplicateRuns(items, minRun = 4) {
 
   return runs;
 }
+
+/** [FASE 5-FIKS] DN på avgreiningen til en ventil med to størrelser, ellers null. Sikkerhetsventiler har innløp x utløp. */
+export function valveBranchDN({ size_dn_nps, description, tag } = {}) {
+  const [main, branch] = String(size_dn_nps || "").split("x").map(parsePrimaryDN);
+  if (!main || !branch || branch * 2 > main) return null;
+  return /relief|safety/i.test(description || "") || /SV\d/i.test(tag || "") ? null : branch;
+}

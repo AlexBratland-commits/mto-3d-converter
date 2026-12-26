@@ -1,4 +1,4 @@
-import { getPipeDimensions, normalizeSizeToDN, parsePrimaryDN } from "./parseUtils.js";
+import { getPipeDimensions, normalizeSizeToDN, parsePrimaryDN, valveBranchDN } from "./parseUtils.js";
 import { ASME_BEND_RADIUS_LR, ASME_LENGTHS, normalizeComponentName } from "./geometryEngine.js";
 import { axisDirection, connect } from "./isogenPcf.js";
 
@@ -923,6 +923,13 @@ export function solveIsoRoute(content, mto = []) {
   const missing = mto.filter((r) => ["Pipe", "Bend", "Valve", "Flange", "Reducer", "Weldlet", "Tee"].includes(normalizeComponentName(r.component)))
     .flatMap((r) => String(r.item_no).split(/[\s,]+/).filter((nr) => nr && !placed.has(nr)).map((nr) => ({ nr, row: r })));
 
+  addHiddenGaskets(out, joints, mto);
+  // [FASE 5-FIKS] Avgreiningen på ventilen står på en annen linje og er ikke tegnet her.
+  out.filter((c) => c.component === "Valve" && !c.centre).forEach((c) => {
+    const dn = valveBranchDN(c);
+    if (dn) c._review.push(`Ventilen har en avgreining på DN${dn} som ikke vises i 3D`);
+  });
+
   // Startdelen først, så går ruten fra koordinaten på tegningen.
   const s0 = point(start);
   out.sort((x, y) => Math.min(...[y.a, y.b].map((p) => (Math.hypot(...p.map((v, i) => v - s0[i])) < 1 ? -1 : 0))) * -1 - Math.min(...[x.a, x.b].map((p) => (Math.hypot(...p.map((v, i) => v - s0[i])) < 1 ? -1 : 0))) * -1);
@@ -934,4 +941,29 @@ export function solveIsoRoute(content, mto = []) {
     ...(_review.length ? { _needsReview: true, _reviewReasons: _review } : {}),
   }));
   return { components, warnings: issues, checks, missing, origin: { x: origin[0], y: origin[1], z: origin[2] } };
+}
+
+/**
+ * [FASE 5-FIKS] Målet går noen ganger til flensen i stedet for til ventilen, så den ene pakningen
+ * havner i ventillengden. Rettes bare når materiallisten har to like pakninger og flensene er like lange.
+ */
+export function addHiddenGaskets(out, joints, mto) {
+  const apart = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+  const flanges = out.filter((c) => c.component === "Flange" && c.length_mm > 0 && !c._review.length);
+  out.filter((c) => c.component === "Valve" && !c.centre && c.length_mm > 0).forEach((valve) => {
+    const dn = parsePrimaryDN(valve.size_dn_nps);
+    if (!dn || !mto.some((r) => /^gasket/i.test(r.component || "") && parsePrimaryDN(r.size_dn_nps) === dn && Number(r.quantity) >= 2)) return;
+    const sides = ["a", "b"].map((end) => flanges.filter((f) => parsePrimaryDN(f.size_dn_nps) === dn)
+      .map((flange) => ({ end, flange, gap: Math.min(apart(valve[end], flange.a), apart(valve[end], flange.b)) }))
+      .sort((x, y) => x.gap - y.gap)[0]).filter((x) => x && x.gap <= 10);
+    if (sides.length !== 2 || sides[0].flange === sides[1].flange) return;
+    const [shut, open] = sides.sort((x, y) => x.gap - y.gap);
+    if (shut.gap > 0.5 || open.gap < 1 || Math.abs(shut.flange.length_mm - open.flange.length_mm) > 1.5) return;
+    const from = valve[shut.end], to = valve[open.end], l = apart(from, to);
+    const moved = from.map((v, i) => v + ((to[i] - v) * open.gap) / l);
+    joints.push([from, moved]);
+    valve[shut.end] = moved;
+    valve.length_mm = Math.round((l - open.gap) * 10) / 10;
+    valve._review.push(`Pakningen på ${Math.round(open.gap)} mm er trukket fra lengden, fordi materiallisten har to like pakninger`);
+  });
 }

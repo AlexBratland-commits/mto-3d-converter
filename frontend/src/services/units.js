@@ -1,5 +1,5 @@
 import { normalizeComponentName } from "./geometryEngine.js";
-import { getPipeDimensions } from "./parseUtils.js";
+import { getPipeDimensions, valveBranchDN } from "./parseUtils.js";
 
 /* ================================================================
    [FASE 3c] Enhetsliste – én enhet per ventil, flens og støtte som
@@ -124,6 +124,9 @@ export function buildUnits(rows = [], pages = []) {
     else if (!cls) review.push("Isolasjonsklasse mangler");
     else if (thickness === null) review.push(`Tykkelse for klasse ${cls} er ikke oppgitt på arket`);
     if (!u.size && u.type !== "Støtte") review.push("Størrelse mangler");
+    // [FASE 5-FIKS] Kassen må ha plass til avgreiningen, selv om den ikke er en egen del i listen.
+    const branch = u.type === "Ventil" ? valveBranchDN({ size_dn_nps: u.size, description: u.description, tag: u.tag }) : null;
+    if (branch) review.push(`Har avgreining DN${branch}`);
     return { ...u, insulation_class: cls, insulation_thickness_mm: thickness, review };
   });
 }

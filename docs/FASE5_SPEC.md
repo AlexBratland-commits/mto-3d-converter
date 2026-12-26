@@ -46,3 +46,12 @@ får 100 % på alle fire tallene.
 - Tømmer tegninger, MTO, enheter og 3D-modell. AI-nøkkel og innstillinger beholdes.
 - Et lagret prosjekt lukkes først, så det ikke overskrives. PASS: «Avbryt» endrer ingenting, tellerne er
   borte etter «OK», neste PDF viser bare egne sider, og det lagrede prosjektet kan åpnes igjen med alt i.
+
+## 5j Skjult pakning og avgreining på ventil (bestilt av eier)
+- Pakning: en ventil mellom to flenser med samme størrelse har målt åpning (1–10 mm) på bare én side.
+  Materiallisten har minst to pakninger på én rad i den størrelsen, og flensene er like lange (±1,5 mm),
+  begge målt. Da ligger den andre pakningen i ventillengden: ventilen kortes med samme åpning og flagges.
+  Er ett av kravene ikke oppfylt, endres ingenting.
+- Avgreining: en ventil med to størrelser, der den minste er høyst halvparten, har en avgreining. Den flagges
+  i 3D-tabellen og i Enheter. Sikkerhetsventiler (innløp x utløp) unntas. Ingenting tegnes.
+- PASS: alle andre deler og endepunkter er uendret, prosenttallene er som før.
