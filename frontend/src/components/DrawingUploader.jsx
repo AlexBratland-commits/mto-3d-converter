@@ -40,7 +40,7 @@ function PageCard({ page, thumb, rowCount, selected, active, onToggle, onActivat
   );
 }
 
-export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lomRows, settings, onSetting, onPages, onRows, onResult, onGoTo, notify }) {
+export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lomRows, settings, onSetting, onPages, onRows, onResult, onGoTo, notify, onNew }) {
   const [thumbs, setThumbs] = useState({});
   const [selected, setSelected] = useState(() => new Set());
   const [activeKey, setActiveKey] = useState(null);
@@ -230,6 +230,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
           <p>PDF, bilde eller PCF. Tekst som finnes i PDF-en leses med én gang, uten AI.</p>
         </div>
         <div className="actions">
+          {onNew && <button type="button" className="btn" onClick={onNew} disabled={!!busy}>Ny</button>}
           <button type="button" className={`btn ${live.length ? "" : "btn-primary"}`} onClick={() => inputRef.current.click()} disabled={!!busy}>Velg tegninger</button>
           <button type="button" className="btn" onClick={() => pcfRef.current.click()} disabled={!!busy}>Importer PCF</button>
         </div>

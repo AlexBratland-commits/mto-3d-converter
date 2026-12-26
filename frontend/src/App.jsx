@@ -64,6 +64,7 @@ export default function App() {
   const [showDimensions, setShowDimensions] = useState(false);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem("mto3d_openrouter_key") || "");
   const [viewerKey, setViewerKey] = useState(0);
+  const [sheetKey, setSheetKey] = useState(0);
   const [diffA, setDiffA] = useState(null);
   const [diffB, setDiffB] = useState(null);
   const [keyOpen, setKeyOpen] = useState(false);
@@ -116,6 +117,19 @@ export default function App() {
     setSettings({ ...defaultSettings(), ...Object.fromEntries(Object.entries(proj?.settings || {}).filter(([k, v]) => k in SETTING_STORAGE && v !== undefined)) });
     setAsmeOn(proj?.settings?.asmeOn ?? true);
     setShowDimensions(proj?.settings?.showDimensions ?? false);
+  };
+
+  // [FASE 5-FIKS] «Ny»: blankt ark. Aktivt prosjekt lukkes først, ellers lagres tomt ark over det.
+  const startNew = () => {
+    const saved = getActiveProjectId();
+    if (!window.confirm(saved
+      ? "Starte på nytt med blankt ark? Prosjektet du har åpent, blir liggende lagret."
+      : "Starte på nytt? Tegninger, MTO og 3D-modell er ikke lagret og blir borte.")) return;
+    clearActiveProject();
+    window.dispatchEvent(new Event("mto3d-projects-changed"));
+    sources.current.clear();
+    setPages([]); setLomRows([]); setComponents(null); setDiagnostics(EMPTY_DIAGNOSTICS); setResultLom([]);
+    setSheetKey((k) => k + 1);
   };
 
   /* ── Avledet ───────────────────────────────────────────────────── */
@@ -207,7 +221,7 @@ export default function App() {
 
         {/* Holdes montert, slik at valgte sider og pågående lesing overlever et fanebytte. */}
         <div hidden={view !== "drawing"}>
-          <DrawingUploader apiKey={apiKey} onNeedKey={openKey} pages={pages} sources={sources} lomRows={lomRows} settings={settings} onSetting={changeSetting}
+          <DrawingUploader key={sheetKey} onNew={pages.length || lomRows.length || components ? startNew : null} apiKey={apiKey} onNeedKey={openKey} pages={pages} sources={sources} lomRows={lomRows} settings={settings} onSetting={changeSetting}
             onPages={setPages} onRows={setLomRows} notify={notify} onGoTo={setView}
             onResult={(c, d, lom) => { setComponents(c); setDiagnostics({ ...EMPTY_DIAGNOSTICS, ...d }); setResultLom(lom); }} />
         </div>

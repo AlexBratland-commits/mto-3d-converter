@@ -40,3 +40,9 @@ får 100 % på alle fire tallene.
 - Støtter får ikke lag. Uten lest tittelfelt endres ingenting.
 - Laget tegnes utenpå delen i samme målestokk som røret og kan slås av og på. STEP er uendret.
 - PASS: kjent tykkelse gir lag på alle rørdeler, ukjent gir null, prosenttall og STEP er som før.
+
+## 5i «Ny»-knapp (bestilt av eier)
+- Vises ved «Velg tegninger» når noe er lest inn, og er sperret mens lesing pågår. Spør før noe tømmes.
+- Tømmer tegninger, MTO, enheter og 3D-modell. AI-nøkkel og innstillinger beholdes.
+- Et lagret prosjekt lukkes først, så det ikke overskrives. PASS: «Avbryt» endrer ingenting, tellerne er
+  borte etter «OK», neste PDF viser bare egne sider, og det lagrede prosjektet kan åpnes igjen med alt i.
