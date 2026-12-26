@@ -114,3 +114,25 @@ test("Fase 4: gren uten rørstrek følger oleten til koordinaten på enden", () 
   nearPoint(end(valve), [750, 0, 1400]);
   assert.equal(valve.connects_from, olet.id);
 });
+
+test("Fase 5: plugg settes som punkt på enden av flensen, med flagg og uten lengde", () => {
+  const build = (offset) => {
+    const { content: d, mto, points: { c1, c2 } } = sampleRoute();
+    const at = (p, v, k) => [p[0] + v[0] * k, p[1] + v[1] * k];
+    const m = [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2], a = at(m, DIR.UP, 40), tip = at(m, DIR.UP, 62);
+    d.dim(c1, m, DIR.N, 750, 45); d.dim(m, a, DIR.W, 260);
+    d.label(m[0] + 60, m[1] - 90, ["7"], at(m, DIR.UP, 9), true);
+    d.label(m[0] + 60, m[1] - 60, ["F8"], at(m, DIR.UP, 51), true);
+    d.label(m[0] + 60, m[1] - 120, ["9"], at(tip, DIR.UP, offset), true);
+    d.label(m[0] - 120, m[1] - 130, ["E 10750", "N 20000", "EL +6400"], tip);
+    const row = (item_no, component, size_dn_nps) => ({ item_no, quantity: 1, component, size_dn_nps, length_mm: null, description: component });
+    return solveIsoRoute(d, [...mto, row("7", "Weldlet", "DN200xDN25"), row("8", "Flange", "DN25"), row("9", "Plug", "DN20")]);
+  };
+  const plug = build(6).components.find((c) => c.component === "Plug");
+  nearPoint(start(plug), [750, 0, 1400]);
+  assert.equal(plug.length_mm, null);
+  assert.equal(plug._lengthSource, "marker");
+  assert.match(plug._reviewReasons[0], /ikke oppgitt/);
+  // Peker pilen et annet sted, gjettes det ikke.
+  assert.equal(build(24).components.some((c) => c.component === "Plug"), false);
+});

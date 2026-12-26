@@ -461,7 +461,7 @@ function solve({ strokes, items, width }, mto = []) {
   });
   regions.forEach((g) => {
     const t0 = along(g.run, g.nodes[0].p), t1 = along(g.run, last(g.nodes).p);
-    g.items = positions.filter((x) => !x.support && x.type !== "Bend" && x.type !== "Tee").flatMap((x) => {
+    g.items = positions.filter((x) => !x.support && x.type !== "Bend" && x.type !== "Tee" && x.type !== "Plug").flatMap((x) => {
       const hit = x.targets.filter((p) => offLine(g.run, p) < 8 && along(g.run, p) > t0 - 3 && along(g.run, p) < t1 + 16).map((p) => along(g.run, p))[0];
       return hit === undefined ? [] : [{ ...x, t: hit }];
     }).sort((a, b) => a.t - b.t);
@@ -905,6 +905,18 @@ export function solveIsoRoute(content, mto = []) {
     placed.add(x.nr);
     const p = point(n);
     emit("Support", x.row, p, p, { nr: x.nr, size_dn_nps: x.row.size_dn_nps || "", length_mm: null, _lengthSource: "marker" });
+  });
+
+  /* [FASE 5-FIKS] Plugg i den frie enden av en gren. Plassen er kjent, lengden er det ikke. */
+  positions.filter((x) => x.type === "Plug" && !placed.has(x.nr)).forEach((x) => {
+    const ends = runs.flatMap((r) => [[r.parts[0], "a", -1], [last(r.parts), "b", 1]].map(([part, side, way]) => ({ r, part, st: part?.[side], way })))
+      .filter(({ r, part, st, way }) => part?.type === "Flange" && !st.n.kind && known(st) && lengthOf(part) !== null
+        && x.targets.some((p) => { const out = (along(r, p) - along(r, st.n.p)) * way; return offLine(r, p) < 8 && out > -3 && out < 16; }));
+    if (ends.length !== 1) return;
+    const [{ r, st }] = ends, p = locate(r, st.s);
+    if (!p.every(Number.isFinite)) return;
+    placed.add(x.nr);
+    emit("Plug", x.row, p, p, { nr: x.nr, size_dn_nps: x.row.size_dn_nps || "", length_mm: null, _lengthSource: "marker" }, ["Lengden er ikke oppgitt på tegningen"]);
   });
 
   // Deler i listen som hører til i en rørmodell, men som ikke ble plassert.

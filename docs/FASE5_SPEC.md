@@ -19,3 +19,10 @@ Koordinater, lengder og kontroller i modellen endres IKKE. Alt gjelder kopien ti
 - Olet DN200xDN25 har OD 33,4 i STEP.
 - Koordinatene i `components` er uendret for alle godkjente tegninger.
 - Ingen synlige hull i nettleseren.
+
+## 5f Plugg ytterst på en gren
+Pluggen har pil på tegningen, men ikke mål. Den settes som punkt i den frie enden av løpet, bare når
+pilen treffer inntil 16 pt utenfor nøyaktig én slik ende og siste del der er en plassert flens.
+`length_mm` = null, `_lengthSource` = 'marker', flagg «Lengden er ikke oppgitt på tegningen».
+Ellers mangler den som før. PASS: alle andre deler uendret, og tegninger der bare pluggen manglet
+får 100 % på alle fire tallene.
