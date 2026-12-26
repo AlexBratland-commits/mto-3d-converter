@@ -71,3 +71,13 @@ Fasit for C og D er regnet for hånd fra koordinatene. Krav: som for A og B, og 
 - «MM» på en ventil går til enden av ventilen, ikke til flensen.
 - Pakningsåpning uten mål får samme verdi som de målsatte på samme tegning, og nabodelen flagges.
 - LR-radius for DN15–DN40 ligger i isoRoute.js. Tabellen i geometryEngine.js er ikke endret.
+
+## Tillegg etter ti nye tegninger (E–N)
+Krav: rør, bend, ventilsentre og topp på tidligere godkjente tegninger er uendret.
+- T-rør kan være tegnet inntil 70 pt langt, men aldri på et stykke som har rørposisjon.
+  PASS: ingen «mangler mål» på hovedløpet når tegningen har alle målene.
+- Avgreining uten rørstrek (olet med flens og ventiler): egen linje fra hovedrøret til koordinaten på
+  enden. Brukes bare når linjen følger en akse, og oleten peker på den. Ellers som før.
+  PASS: enden av grenen stemmer med koordinaten, ventilene får målsatt lengde.
+- Sum rør: toleransen er den største av 0,5 % og 4 mm per rørstykke (rotåpning, som målene inkluderer).
+- Ikke støttet: tegning helt uten rørstrek (bare flenser og overgang). Den avvises med forklaring.

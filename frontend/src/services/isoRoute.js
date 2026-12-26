@@ -166,8 +166,19 @@ function createGraph(runs) {
 
 /* ── Tekstblokker og piler ──────────────────────────────────────── */
 
+/** To rammer side om side kan være lest som én tekstlinje. Del den mellom rammene. */
+function splitAtFrames(i, boxes) {
+  const inside = (b, x) => b.upright && b.x1 - b.x0 < 250 && x > b.x0 - 1 && x < b.x1 + 1 && i.y - 3 > b.y0 && i.y - 3 < b.y1;
+  const end = i.x + i.w, a = boxes.find((b) => inside(b, i.x + 2) && b.x1 < end - 3), b = a && boxes.find((x) => inside(x, end - 2) && x.x0 > a.x1 - 1);
+  if (!b) return [i];
+  const gap = (a.x1 + b.x0) / 2, spot = (k) => i.x + (i.w * k) / i.str.length;
+  const k = [...i.str].flatMap((c, n) => (c === " " ? [n] : [])).sort((p, q) => Math.abs(spot(p) - gap) - Math.abs(spot(q) - gap))[0];
+  if (k === undefined) return [i];
+  return [{ ...i, str: i.str.slice(0, k), w: a.x1 - 2 - i.x }, { ...i, str: i.str.slice(k + 1), x: b.x0 + 2, w: end - b.x0 - 2 }];
+}
+
 function readBlocks(items, limitX, boxes) {
-  const flat = items.filter((i) => i.angle === 0 && i.x < limitX && i.str.length > 0).sort((a, b) => a.y - b.y);
+  const flat = items.filter((i) => i.angle === 0 && i.x < limitX && i.str.length > 0).flatMap((i) => splitAtFrames(i, boxes)).sort((a, b) => a.y - b.y);
   const blocks = [];
   // En egen ramme rundt en linje starter en ny etikett, også når den står rett under en annen.
   const framed = (i) => boxes.find((b) => b.upright && b.x1 - b.x0 < 250 && b.x0 <= i.x + 1 && b.x1 >= i.x + i.w - 3 && b.y0 <= i.y - 5 && b.y1 >= i.y - 1 && b.y1 - b.y0 < 60);
@@ -377,6 +388,9 @@ function solve({ strokes, items, width }, mto = []) {
   const issues = [];
 
   const worldAxis = (d) => AXES.find((a) => Math.abs(dot(compass[a], d)) > 0.99);
+  const blocks = readBlocks(items, limitX, info.boxes).map((b) => ({ ...b, targets: targetsOf(b, info), text: b.lines.map((l) => l.str) }));
+  const positions = blocks.flatMap((b) => readPositions(b, mto, info.boxes).map((x) => ({ ...x, targets: b.targets })));
+  addSymbolBranches({ blocks, positions, runs, graph });
   runs.forEach((r) => { r.world = worldAxis(r.d); });
 
   // Sveisepunkter gir grensene mellom deler som står tett.
@@ -396,7 +410,6 @@ function solve({ strokes, items, width }, mto = []) {
   const { nodes } = graph;
 
   // Tekstblokker med koordinat, høyde, posisjon eller støttetag.
-  const blocks = readBlocks(items, limitX, info.boxes).map((b) => ({ ...b, targets: targetsOf(b, info), text: b.lines.map((l) => l.str) }));
   const num = (s) => Number(s.replace(/^(?:EL|[ENWS])\s*/, "").replace(/[+\s]/g, ""));
   const nearest = (p, tol) => nodes.filter((n) => dist(n.p, p) < tol).sort((a, b) => dist(a.p, p) - dist(b.p, p))[0];
   const labels = [];
@@ -435,7 +448,6 @@ function solve({ strokes, items, width }, mto = []) {
   const flow = strokes.filter((s) => !s.fill && s.pts.length >= 12);
   const isFlow = (a, b) => flow.some((s) => (same(s.pts[0], a, 0.6) && same(last(s.pts), b, 0.6)) || (same(s.pts[0], b, 0.6) && same(last(s.pts), a, 0.6)));
   const covered = (r, t) => r.pieces.some((p) => t > p[0] - 0.2 && t < p[1] + 0.2) || r.pieces.some((p, i) => i && t > r.pieces[i - 1][1] - 0.2 && t < p[0] + 0.2 && isFlow(pointOn(r, r.pieces[i - 1][1]), pointOn(r, p[0])));
-  const positions = blocks.flatMap((b) => readPositions(b, mto, info.boxes).map((x) => ({ ...x, targets: b.targets })));
 
   const regions = [];
   runs.forEach((r) => {
@@ -532,9 +544,38 @@ function solve({ strokes, items, width }, mto = []) {
   }
   const at = (n) => { const p = AXES.map((a) => pos[a].get(n.id)); return p.every((v) => v !== undefined) ? p : null; };
 
-  graph.links.forEach((l) => { if (!at(l.node)) throw new RouteError("Et hjørne mangler mål på tegningen, så ruten kan ikke beregnes."); });
+  graph.links.forEach((l) => { if (!l.symbolsOnly && !at(l.node)) throw new RouteError("Et hjørne mangler mål på tegningen, så ruten kan ikke beregnes."); });
 
   return { compass, runs, graph, regions, positions, dims, labels, free: free.filter((l) => !used.has(l)), loose, pos, at, onRun, issues, start, covered, info, items, limitX, mto };
+}
+
+/**
+ * [FASE 4-FIKS] Små avgreininger tegnes uten rørstrek: olet, ventiler og flens rett på hverandre.
+ * Linjen går fra hovedrøret til punktet koordinaten peker på, og oleten må ligge på den.
+ */
+function addSymbolBranches({ blocks, positions, runs, graph }) {
+  const olets = positions.filter((x) => x.type === "Weldlet");
+  const ends = blocks.filter((b) => [/^[EW] \d{3,}$/, /^[NS] \d{3,}$/, /^EL [+-]?\d{3,}$/].every((x) => b.text.some((t) => x.test(t)))).flatMap((b) => b.targets);
+  const own = [...runs];
+  olets.forEach((o) => {
+    const found = ends.filter((p) => own.every((r) => offLine(r, p) > 3)).flatMap((p) => own.flatMap((h) => Object.entries(ISO).filter(([axis]) => Number(axis) !== h.axis).flatMap(([axis, d]) => {
+      const k = cross(d, h.d);
+      const start = pointOn(h, 0), x = move(p, d, cross(sub(start, p), h.d) / k);
+      const t = along(h, x), length = dist(x, p);
+      const olet = o.targets.some((q) => Math.abs(cross(d, sub(q, x))) < 2 && Math.abs(dot(d, sub(q, x))) < 14 && dot(sub(q, x), sub(p, x)) >= -1);
+      return length > 15 && length < REACH && t > h.from + 2 && t < h.to - 2 && olet ? [{ p, h, x, axis: Number(axis), d }] : [];
+    })));
+    if (found.length !== 1) return;
+    const [{ p, h, x, axis, d }] = found;
+    const n = graph.nodes.filter((m) => m.runs.has(h.i) && !m.kind && dist(m.p, x) < 2).sort((a, b) => dist(a.p, x) - dist(b.p, x))[0] || graph.node(x, h);
+    if (n.kind) return;
+    const run = { axis, d, offset: cross(d, n.p), pieces: [], i: runs.length };
+    [run.from, run.to] = [along(run, n.p), along(run, p)].sort((a, b) => a - b);
+    runs.push(run);
+    n.runs.add(run.i); n.kind = "branch";
+    graph.node(p, run);
+    graph.links.push({ kind: "branch", node: n, runs: [h, run], symbolsOnly: true });
+  });
 }
 
 /** Ventilsymbolet er to halvdeler som møtes i senter. null når det ikke er ett slikt punkt. */
@@ -676,7 +717,7 @@ export function solveIsoRoute(content, mto = []) {
     const label = positions.find((x) => x.type === "Tee" && x.targets.some((p) => dist(p, n.p) < 8));
     const t = along(header, n.p);
     const main = label && header.parts.find((x) => x.t0 < t && x.t1 > t), side = label && branch.parts.find((x) => x.a.n === n || x.b.n === n);
-    if (!main || !side || main.t1 - main.t0 > 45) return;
+    if (!main || !side || main.row || main.t1 - main.t0 > 70) return;
     [main, side].forEach((x) => { x.kind = "tee"; x.row = label.row; x.nr = label.nr; x.type = "Tee"; });
     placed.add(label.nr);
     tees.push({ n, header, main, side });
@@ -772,7 +813,7 @@ export function solveIsoRoute(content, mto = []) {
     const own = parts.filter((x) => x.kind === "pipe" && (dnOf(x.row) || runSize(x.run)) === dn);
     if (!expected || own.some((x) => lengthOf(x) === null)) return;
     const actual = Math.round(own.reduce((t, x) => t + lengthOf(x), 0));
-    checks.push({ label: `Sum rør ${dn}`, expected, actual, ok: Math.abs(actual - expected) <= expected * 0.005 });
+    checks.push({ label: `Sum rør ${dn}`, expected, actual, ok: Math.abs(actual - expected) <= Math.max(expected * 0.005, own.length * 4) });
   });
 
   const out = [], joints = [];

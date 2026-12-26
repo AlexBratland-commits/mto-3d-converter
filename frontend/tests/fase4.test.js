@@ -95,3 +95,22 @@ test("Fase 4: T-rør får grenpunkt, og en brutt pil følges til riktig del", ()
   nearPoint(tee.branch_points[0], [750, 0, 1163.5]);
   assert.match(tee._reviewReasons[0], /B16\.9/);
 });
+
+test("Fase 4: gren uten rørstrek følger oleten til koordinaten på enden", () => {
+  const build = () => {
+    const { content: d, mto, points: { c1, c2 } } = sampleRoute();
+    const at = (p, v, k) => [p[0] + v[0] * k, p[1] + v[1] * k];
+    const m = [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2], a = at(m, DIR.UP, 40), end = at(m, DIR.UP, 62);
+    d.dim(c1, m, DIR.N, 750, 45); d.dim(m, a, DIR.W, 260);
+    d.label(m[0] + 60, m[1] - 90, ["7"], at(m, DIR.UP, 9), true);
+    d.label(m[0] + 60, m[1] - 60, ["8"], at(m, DIR.UP, 51), true);
+    d.label(m[0] - 120, m[1] - 130, ["E 10750", "N 20000", "EL +6400"], end);
+    const rows = [...mto, { item_no: "7", quantity: 1, component: "Weldlet", size_dn_nps: "DN200xDN25", length_mm: null, description: "OLET" },
+      { item_no: "8", quantity: 1, component: "Valve", size_dn_nps: "DN25", length_mm: null, description: "GATE" }];
+    return solveIsoRoute(d, rows).components;
+  };
+  const parts = build(), olet = parts.find((c) => c.component === "Weldlet"), valve = parts.find((c) => c.component === "Valve");
+  near(olet.length_mm, 260, 0.1);
+  nearPoint(end(valve), [750, 0, 1400]);
+  assert.equal(valve.connects_from, olet.id);
+});
