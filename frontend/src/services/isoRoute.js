@@ -14,7 +14,8 @@ export class RouteError extends Error {}
 const AXES = ["E", "N", "Z"];
 const TOL_MM = 6;            // mål er avrundet til hele mm, og pakninger (3–5 mm) er ofte utelatt
 const WITNESS_GAP = 7.5;     // hjelpelinjen stopper inntil så langt fra røraksen (PDF-punkter)
-const WITNESS_OVERSHOOT = 1.6;
+const REACH = 75;           // så langt utenfor siste rørstrek kan flenser og ventiler stå
+const WITNESS_OVERSHOOT = [1, 4.5]; // og går så langt forbi mållinjen
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const len = (a) => Math.hypot(a[0], a[1]);
@@ -165,12 +166,15 @@ function createGraph(runs) {
 
 /* ── Tekstblokker og piler ──────────────────────────────────────── */
 
-function readBlocks(items, limitX) {
+function readBlocks(items, limitX, boxes) {
   const flat = items.filter((i) => i.angle === 0 && i.x < limitX && i.str.length > 0).sort((a, b) => a.y - b.y);
   const blocks = [];
+  // En egen ramme rundt en linje starter en ny etikett, også når den står rett under en annen.
+  const framed = (i) => boxes.find((b) => b.upright && b.x1 - b.x0 < 250 && b.x0 <= i.x + 1 && b.x1 >= i.x + i.w - 3 && b.y0 <= i.y - 5 && b.y1 >= i.y - 1 && b.y1 - b.y0 < 60);
   flat.forEach((i) => {
+    const frame = framed(i);
     // «500 MM» har sin egen pil og hører ikke til posisjonen under.
-    const b = blocks.find((x) => !/ MM$/.test(last(x.lines).str) && Math.abs(x.x - i.x) < 3 && i.y - x.bottom > 5 && i.y - x.bottom < 13);
+    const b = blocks.find((x) => !/ MM$/.test(last(x.lines).str) && !(frame && last(x.lines).y < frame.y0 + 2) && Math.abs(x.x - i.x) < 3 && i.y - x.bottom > 5 && i.y - x.bottom < 13);
     if (b) { b.lines.push(i); b.bottom = i.y; } else blocks.push({ x: i.x, bottom: i.y, lines: [i] });
   });
   return blocks;
@@ -190,7 +194,23 @@ function readLeaders(strokes, pipeWidth) {
 const boxDistance = (r, p) => Math.hypot(Math.max(r.x0 - p[0], 0, p[0] - r.x1), Math.max(r.y0 - p[1], 0, p[1] - r.y1));
 
 /** Punktene en tekstblokk peker på. */
-function targetsOf(block, { arrows, leaders, boxes, corners = [] }) {
+/** Pilen brytes der den krysser andre streker. Følg den videre i samme retning. */
+function follow(from, to, thin, isArrow) {
+  const used = new Set();
+  let end = to, dir = unit(sub(to, from));
+  for (let n = 0; n < 6 && !isArrow(end); n++) {
+    const next = thin.filter((s) => s.pts.length <= 3 && !used.has(s) && !same(s.pts[0], last(s.pts), 0.5)).flatMap((s) => [s.pts, [...s.pts].reverse()].map((pts) => ({ s, pts, gap: dist(end, pts[0]) })))
+      .filter(({ pts, gap }) => gap > 0.3 && gap < 10 && dot(unit(sub(pts[0], end)), dir) > (gap < 2 ? 0.9 : 0.97) && dot(unit(sub(pts[1], pts[0])), dir) > 0.97)
+      .sort((a, b) => a.gap - b.gap)[0];
+    if (!next) break;
+    used.add(next.s);
+    end = last(next.pts);
+    dir = unit(sub(end, next.pts[next.pts.length - 2]));
+  }
+  return end;
+}
+
+function targetsOf(block, { arrows, leaders, boxes, thin, corners = [] }) {
   const rects = block.lines.map((l) => ({ x0: l.x, x1: l.x + l.w, y0: l.y - 7, y1: l.y }));
   // Gradtegnet er tegnet som strek og mangler i tekstbredden.
   block.lines.forEach((l, i) => { if (/^\d+\.\d+$/.test(l.str)) rects[i].x1 += 8; });
@@ -203,11 +223,18 @@ function targetsOf(block, { arrows, leaders, boxes, corners = [] }) {
     // En pil som ender nøyaktig i et hjørne er entydig, også når teksten står tett inntil røret.
     const [ca, cb] = [a, b].map((p) => corners.some((c) => same(c, p, 0.6)));
     if (ca !== cb && (ca ? db : da) <= tol) return [{ p: ca ? a : b, arrow: true, corner: true }];
+    // Står begge ender nær teksten, er det pilspissen som peker.
+    if (Math.max(da, db) < tol + 0.4 && Math.min(da, db) <= tol && isArrow(a) !== isArrow(b)) return [{ p: isArrow(a) ? a : b, arrow: true }];
     if (Math.min(da, db) > tol || Math.max(da, db) < tol + 0.4) return [];
     const target = da < db ? b : a;
     // Pilen kan være tegnet i to biter som møtes i knekken. Begge punktene er da kandidater.
     const next = isArrow(target) ? null : leaders.find((x) => x !== s && [x.pts[0], last(x.pts)].some((p) => same(p, target, 0.1)));
     const far = next && (same(next.pts[0], target, 0.1) ? last(next.pts) : next.pts[0]);
+    if (!far && !isArrow(target)) {
+      const inner = da < db ? s.pts[s.pts.length - 2] : s.pts[1];
+      const end = follow(inner, target, thin, isArrow);
+      if (end !== target) return [{ p: end, arrow: isArrow(end) }];
+    }
     return [target, ...(far ? [far] : [])].map((p) => ({ p, arrow: isArrow(p) }));
   });
   let found = collect(0.6);
@@ -249,7 +276,7 @@ function readDimensions(info, texts, graph, runs) {
   // Berøringspunkt: en mållinje ender 1,6 punkter innenfor enden av hjelpelinjen.
   const touches = [];
   lines.forEach((l) => [[l.a, l.b], [l.b, l.a]].forEach(([p, other]) => {
-    witnesses.filter((w) => w.axis !== l.axis && Math.abs(dist(p, w.far) - WITNESS_OVERSHOOT) < 0.5 && Math.abs(cross(w.d, sub(p, w.far))) < 0.4 && dot(sub(p, w.far), w.d) < 0).forEach((w) => touches.push({ p, axis: l.axis, w, other }));
+    witnesses.filter((w) => w.axis !== l.axis && dist(p, w.far) > WITNESS_OVERSHOOT[0] && dist(p, w.far) < WITNESS_OVERSHOOT[1] && Math.abs(cross(w.d, sub(p, w.far))) < 0.4 && dot(sub(p, w.far), w.d) < 0).forEach((w) => touches.push({ p, axis: l.axis, w, other }));
   }));
 
   // Hjelpelinjen forlenges til røraksen. Punktet kan ligge på røret, eller i forlengelsen
@@ -260,7 +287,7 @@ function readDimensions(info, texts, graph, runs) {
       const g = (cross(r.d, w.near) - r.offset) / cross(r.d, w.d);
       const p = Math.abs(k) < 0.1 ? null : move(w.near, w.d, -g);
       const t = p && along(r, p);
-      return p && g > -0.5 && g < WITNESS_GAP && t > r.from - 45 && t < r.to + 45 ? { r, p, outside: Math.max(r.from - t, 0, t - r.to), g } : null;
+      return p && g > -0.5 && g < WITNESS_GAP && t > r.from - REACH && t < r.to + REACH ? { r, p, outside: Math.max(r.from - t, 0, t - r.to), g } : null;
     }).filter(Boolean).sort((x, y) => x.outside - y.outside || x.g - y.g);
     if (!hits.length) return null;
     const { r, p } = hits[0];
@@ -358,7 +385,7 @@ function solve({ strokes, items, width }, mto = []) {
     const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
     if (w > 5 || h > 5 || w < 1 || h < 1) return;
     const c = [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2];
-    const run = runs.find((r) => offLine(r, c) < 1.3 && along(r, c) > r.from - 45 && along(r, c) < r.to + 45);
+    const run = runs.find((r) => offLine(r, c) < 1.3 && along(r, c) > r.from - REACH && along(r, c) < r.to + REACH);
     if (!run) return;
     const p = pointOn(run, along(run, c));
     (graph.nodes.filter((n) => dist(n.p, p) < 2).sort((x, y) => dist(x.p, p) - dist(y.p, p))[0] || graph.node(p, run)).weld = true;
@@ -369,7 +396,7 @@ function solve({ strokes, items, width }, mto = []) {
   const { nodes } = graph;
 
   // Tekstblokker med koordinat, høyde, posisjon eller støttetag.
-  const blocks = readBlocks(items, limitX).map((b) => ({ ...b, targets: targetsOf(b, info), text: b.lines.map((l) => l.str) }));
+  const blocks = readBlocks(items, limitX, info.boxes).map((b) => ({ ...b, targets: targetsOf(b, info), text: b.lines.map((l) => l.str) }));
   const num = (s) => Number(s.replace(/^(?:EL|[ENWS])\s*/, "").replace(/[+\s]/g, ""));
   const nearest = (p, tol) => nodes.filter((n) => dist(n.p, p) < tol).sort((a, b) => dist(a.p, p) - dist(b.p, p))[0];
   const labels = [];
@@ -386,6 +413,11 @@ function solve({ strokes, items, width }, mto = []) {
   const free = [];
   labels.forEach((l) => {
     const n = l.targets.map((p) => nearest(p, 3)).find(Boolean);
+    if (!n && l.E !== null && l.N !== null) {
+      // Koordinaten kan stå på enden av en flens eller plugg, i forlengelsen av røret.
+      const hit = l.targets.flatMap((p) => runs.filter((r) => offLine(r, p) < 0.6 && along(r, p) > r.from - REACH && along(r, p) < r.to + REACH).map((r) => graph.node(p, r)))[0];
+      if (hit) { AXES.forEach((a) => anchors[a].set(hit.id, l[a])); return; }
+    }
     if (!n) { if (l.E !== null && l.N !== null) free.push(l); return; }
     AXES.forEach((a) => { if (l[a] !== null) anchors[a].set(n.id, l[a]); });
     if (l.coi) n.coi = true;
@@ -417,7 +449,7 @@ function solve({ strokes, items, width }, mto = []) {
   });
   regions.forEach((g) => {
     const t0 = along(g.run, g.nodes[0].p), t1 = along(g.run, last(g.nodes).p);
-    g.items = positions.filter((x) => !x.support && x.type !== "Bend").flatMap((x) => {
+    g.items = positions.filter((x) => !x.support && x.type !== "Bend" && x.type !== "Tee").flatMap((x) => {
       const hit = x.targets.filter((p) => offLine(g.run, p) < 8 && along(g.run, p) > t0 - 3 && along(g.run, p) < t1 + 16).map((p) => along(g.run, p))[0];
       return hit === undefined ? [] : [{ ...x, t: hit }];
     }).sort((a, b) => a.t - b.t);
@@ -458,8 +490,9 @@ function solve({ strokes, items, width }, mto = []) {
     used.add(label);
     const lo = g.nodes[0], hi = last(g.nodes);
     // Senteret er et eget punkt midt i ventilen. Bruk et punkt mållinjene alt har funnet, ellers lag ett.
-    const touch = symbolCentre(info.thin, g.run, along(g.run, lo.p), along(g.run, hi.p));
-    if (touch === null) return;
+    const symbol = symbolCentre(info.thin, g.run, along(g.run, lo.p), along(g.run, hi.p));
+    if (!symbol) return;
+    const { touch } = symbol;
     const c = graph.node(pointOn(g.run, touch), g.run, 1);
     if (!g.nodes.includes(c)) { g.nodes.push(c); g.nodes.sort((x, y) => along(g.run, x.p) - along(g.run, y.p)); }
     c.centre = true;
@@ -467,7 +500,9 @@ function solve({ strokes, items, width }, mto = []) {
     anchors.Z.set(c.id, label.Z);
     loose.forEach((x) => x.targets.forEach((p) => {
       if (offLine(g.run, p) > 4 || along(g.run, p) < along(g.run, lo.p) || along(g.run, p) > along(g.run, hi.p)) return;
-      const end = along(g.run, p) < touch ? lo : hi;
+      // «MM» går fra senter til enden av selve ventilen, ikke til flensen utenfor.
+      const end = graph.node(pointOn(g.run, along(g.run, p) < touch ? symbol.from : symbol.to), g.run);
+      if (!g.nodes.includes(end)) { g.nodes.push(end); g.nodes.sort((x, y) => along(g.run, x.p) - along(g.run, y.p)); }
       signed("Z", c, end, x.mm, x.mm);
     }));
   });
@@ -509,8 +544,9 @@ function symbolCentre(thin, run, t0, t1) {
     return on.length ? [Math.min(...on), Math.max(...on)] : null;
   }).filter((x) => x && x[1] - x[0] > 4 && x[0] > t0 - 1 && x[1] < t1 + 1);
   const hits = [];
-  parts.forEach((a) => parts.forEach((b) => { if (a !== b && Math.abs(a[1] - b[0]) < 0.7) hits.push((a[1] + b[0]) / 2); }));
-  return hits.length && Math.max(...hits) - Math.min(...hits) < 1 ? hits[0] : null;
+  parts.forEach((a) => parts.forEach((b) => { if (a !== b && Math.abs(a[1] - b[0]) < 0.7) hits.push({ touch: (a[1] + b[0]) / 2, from: a[0], to: b[1] }); }));
+  const at = hits.map((h) => h.touch);
+  return hits.length && Math.max(...at) - Math.min(...at) < 1 ? hits[0] : null;
 }
 
 /** Posisjoner i en tekstblokk: «4/9», «F5 G6 B7», «10», eller støttetag. */
@@ -520,13 +556,13 @@ function readPositions(block, mto, boxes) {
   if (!boxes.some((b) => b.upright && b.x0 <= line.x + 1 && b.x1 >= line.x + line.w - 3 && b.y0 <= line.y - 5 && b.y1 >= line.y - 1 && b.x1 - b.x0 < 250 && b.y1 - b.y0 < 60)) return [];
   const row = (nr) => mto.find((r) => String(r.item_no).split(/[\s,]+/).includes(nr));
   const support = first.match(/^S(\d+)(?:\/\d+)*$/);
-  const m = first.match(/^F(\d+)(?: [GB]\d+)*$/) || first.match(/^(\d{1,3})(?:\/\d+)*$/) || support;
+  const m = first.match(/^F(\d+)(?: [GB]\d+(?:\/\d+)*)*$/) || first.match(/^(\d{1,3})(?:\/\d+)*$/) || support;
   if (!m) return [];
   const r = row(m[1]);
   if (!r) return [];
   const type = normalizeComponentName(r.component);
   if (support) return type === "Support" ? [{ nr: m[1], row: r, type, support: true }] : [];
-  return ["Valve", "Flange", "Reducer", "Weldlet", "Bend", "Plug", "Cap", "Spectacle Blind"].includes(type) ? [{ nr: m[1], row: r, type }] : [];
+  return ["Valve", "Flange", "Reducer", "Weldlet", "Tee", "Bend", "Plug", "Cap", "Spectacle Blind"].includes(type) ? [{ nr: m[1], row: r, type }] : [];
 }
 
 
@@ -534,6 +570,12 @@ function readPositions(block, mto, boxes) {
 
 // Bygglengde etter ASME B16.9 for konsentrisk overgang, største ende.
 const REDUCER_B169 = { 50: 76, 80: 89, 100: 102, 150: 140, 200: 152, 250: 178, 300: 203, 350: 330, 400: 356, 450: 381, 500: 508, 600: 508 };
+const LR_SMALL = { 15: 38, 20: 38, 25: 38, 40: 57 }; // samme standard, størrelser som mangler i ASME_BEND_RADIUS_LR
+// Senter til ende for T-rør etter ASME B16.9: gjennomløp, og gren per grenstørrelse.
+const TEE_B169 = {
+  50: { run: 64, 50: 64, 40: 60, 25: 51, 20: 44 }, 80: { run: 86, 80: 86, 50: 76, 40: 73 }, 100: { run: 105, 100: 105, 80: 98, 50: 89, 40: 86 },
+  150: { run: 143, 150: 143, 100: 130, 80: 124 }, 200: { run: 178, 200: 178, 150: 168, 100: 156 },
+};
 const CUT_TOL_MM = 8; // rotåpninger på to sveiser
 
 /** Rørposisjoner er små tall i ramme langs røret, dreid som røret. */
@@ -580,7 +622,7 @@ export function solveIsoRoute(content, mto = []) {
       || labels.find((l) => l.nr && l.targets.some((p) => dist(p, n.p) < 3))?.nr;
     const row = nr && mto.find((r) => String(r.item_no).split(/[\s,]+/).includes(nr) && normalizeComponentName(r.component) === "Bend");
     const dn = row ? parsePrimaryDN(row.size_dn_nps) : null;
-    bends.set(n, { nr: row ? nr : "", row: row || null, radius: row && /\bLR\b/.test(row.description || "") ? ASME_BEND_RADIUS_LR[dn] ?? null : null });
+    bends.set(n, { nr: row ? nr : "", row: row || null, radius: row && /\bLR\b/.test(row.description || "") ? ASME_BEND_RADIUS_LR[dn] ?? LR_SMALL[dn] ?? null : null });
     if (row) placed.add(nr);
   });
 
@@ -629,6 +671,16 @@ export function solveIsoRoute(content, mto = []) {
       if (hits.length === 1) { x.row = hits[0].row; x.nr = String(x.row.item_no); placed.add(x.nr); }
     });
   });
+  const tees = [];
+  graph.links.filter((l) => l.kind === "branch").forEach(({ node: n, runs: [header, branch] }) => {
+    const label = positions.find((x) => x.type === "Tee" && x.targets.some((p) => dist(p, n.p) < 8));
+    const t = along(header, n.p);
+    const main = label && header.parts.find((x) => x.t0 < t && x.t1 > t), side = label && branch.parts.find((x) => x.a.n === n || x.b.n === n);
+    if (!main || !side || main.t1 - main.t0 > 45) return;
+    [main, side].forEach((x) => { x.kind = "tee"; x.row = label.row; x.nr = label.nr; x.type = "Tee"; });
+    placed.add(label.nr);
+    tees.push({ n, header, main, side });
+  });
   regions.forEach((g) => {
     const own = g.run.parts.filter((x) => x.kind === "symbol" && g.nodes.includes(x.a.n) && g.nodes.includes(x.b.n));
     const cost = (x, i) => Math.max(x.t0 - i.t, 0, i.t - x.t1) - (x.t1 - x.t0) * 0.001;
@@ -652,11 +704,40 @@ export function solveIsoRoute(content, mto = []) {
     if (why) note(x, why);
     return true;
   };
+  const known = (st) => st.s !== undefined;
+  // T-rør: de to gjennomløpsendene ligger like langt fra senter.
+  const setTee = ({ n, header, main }, half) => {
+    const c = pos[header.world].get(n.id);
+    if (c === undefined || (known(main.a) && known(main.b))) return false;
+    const from = [main.a, main.b].find(known);
+    const mm = from ? Math.abs(from.s - c) : half;
+    if (!mm) return false;
+    [[main.a, -1], [main.b, 1]].forEach(([st, way]) => { if (!known(st)) { st.s = c + way * header.sign * mm; st.estimated = from ? !!from.estimated : true; } });
+    if (!from) { note(main, "Bygglengde etter ASME B16.9. Den er ikke målsatt på tegningen"); main.source = "ASME_estimate"; }
+    return true;
+  };
+  const teeSize = (t) => { const [run, branch] = String(t.main.row.size_dn_nps).split("x").map(parsePrimaryDN); return TEE_B169[run] ? { run: TEE_B169[run].run, branch: TEE_B169[run][branch ?? run] } : {}; };
+  const isGap = (x) => x.kind === "symbol" && !x.row && x.t1 - x.t0 < 4;
+  const B169 = "Bygglengde etter ASME B16.9. Den er ikke målsatt på tegningen";
   const passes = [
+    // Mål mellom to punkter på samme løp gjelder også når det ene punktet først ble kjent nå.
+    () => ctx.dims.some((d) => runs.some((r) => {
+      const [p, q] = [d.a, d.b].map((n) => r.stations.find((st) => st.n === n));
+      if (!p || !q || known(p) === known(q)) return false;
+      const [a, b] = along(r, p.n.p) < along(r, q.n.p) ? [p, q] : [q, p];
+      return setLength({ a, b, run: r }, d.mm);
+    })),
+    () => tees.some((t) => (known(t.main.a) || known(t.main.b)) && setTee(t)),
     () => parts.some((x) => x.kind === "pipe" && x.row?.length_mm > 0 && Number(x.row.quantity ?? 1) <= 1 && setLength(x, x.row.length_mm)),
     // Samme rad i materiallisten er samme del, altså samme lengde.
     () => parts.some((x) => x.kind === "symbol" && x.row && x.type !== "Weldlet" && parts.some((y) => y !== x && y.row === x.row && !flags.has(y) && lengthOf(y) && setLength(x, lengthOf(y)))),
-    () => parts.some((x) => x.type === "Reducer" && /B16\.9/.test(x.row.description || "") && REDUCER_B169[parsePrimaryDN(x.row.size_dn_nps)] && setLength(x, REDUCER_B169[parsePrimaryDN(x.row.size_dn_nps)], "Bygglengde etter ASME B16.9. Den er ikke målsatt på tegningen")),
+    () => {
+      const seen = parts.filter((x) => isGap(x) && lengthOf(x) > 0 && lengthOf(x) <= 10).map(lengthOf).sort((a, b) => a - b);
+      return seen.length > 0 && parts.some((x) => isGap(x) && setLength(x, seen[Math.floor(seen.length / 2)], "Pakningsåpning som ellers på tegningen"));
+    },
+    () => tees.some((t) => setTee(t, teeSize(t).run)),
+    () => tees.some((t) => teeSize(t).branch && setLength(t.side, teeSize(t).branch, B169)),
+    () => parts.some((x) => x.type === "Reducer" && /B16\.9/.test(x.row.description || "") && REDUCER_B169[parsePrimaryDN(x.row.size_dn_nps)] && setLength(x, REDUCER_B169[parsePrimaryDN(x.row.size_dn_nps)], B169)),
     () => parts.some((x) => {
       if (x.type !== "Weldlet") return false;
       const host = runs.find((r) => r !== x.run && [x.a.n, x.b.n].some((n) => n.runs.has(r.i)));
@@ -704,7 +785,7 @@ export function solveIsoRoute(content, mto = []) {
     const reducers = r.parts.filter((x) => x.type === "Reducer");
     r.parts.forEach((x) => {
       const len_mm = lengthOf(x);
-      if (x.kind === "bend") return;
+      if (x.kind === "bend" || (x.kind === "tee" && tees.some((t) => t.side === x))) return;
       const where = x.nr ? `pos. ${x.nr}` : "en del uten posisjon";
       if (len_mm === null) { issues.push(`${x.kind === "pipe" ? "Rør" : x.row ? normalizeComponentName(x.row.component) : "Del"} (${where}) mangler mål og er ikke tegnet.`); return; }
       const a = locate(r, x.a.s), b = locate(r, x.b.s);
@@ -721,6 +802,14 @@ export function solveIsoRoute(content, mto = []) {
       // Uten egen rad er størrelsen ukjent når løpet har en overgang.
       if (type === "Pipe" && !x.row && reducers.length) own = null;
       if (!own) review.push("Størrelsen går ikke fram av tegningen");
+      const tee = tees.find((t) => t.main === x);
+      if (tee) {
+        const end = tee.side.a.n === tee.n ? tee.side.b : tee.side.a;
+        const branch = known(end) ? locate(tee.side.run, end.s) : null;
+        if (!branch) review.push("Lengden på grenen er ukjent og er ikke tegnet");
+        emit("Tee", x.row, a, b, { nr: x.nr, size_dn_nps: own, length_mm: Math.round(len_mm * 10) / 10, _lengthSource: x.source || "drawing", centre: point(tee.n), _extra: branch ? [branch] : [] }, [...review, ...(flags.get(tee.side) || [])]);
+        return;
+      }
       let [p, q] = [a, b];
       if (type === "Weldlet" && graph.links.some((l) => l.kind === "branch" && l.node === x.b.n)) [p, q] = [b, a];
       emit(type, x.row, p, q, { nr: x.nr, size_dn_nps: own || "", length_mm: Math.round(len_mm * 10) / 10, _lengthSource: x.source || "drawing" }, review);
@@ -783,6 +872,7 @@ export function solveIsoRoute(content, mto = []) {
   const components = connect(out, joints).map(({ a, b, _nodes, _extra, _review, nr, ...c }) => ({
     ...c, item_no: nr || "",
     start_x: a[0], start_y: a[1], start_z: a[2], end_x: b[0], end_y: b[1], end_z: b[2], direction: axisDirection(a, b),
+    ...(_extra.length ? { branch_points: _extra } : {}),
     ...(c.connects_from !== "START" && c.connects_from !== "ORPHAN" ? { _connectionVerified: true } : {}),
     ...(_review.length ? { _needsReview: true, _reviewReasons: _review } : {}),
   }));

@@ -62,4 +62,12 @@ Toleranse hjørner: 2 mm.
 - Høyden på en olet er et anslag, med flagg. Nabodelen får resten og flagges også.
 - Tegninger der teksten er tegnet som streker (ikke tekstlag) avvises.
 - Skrå rør avvises.
-- Testet på to ekte tegninger fra samme leverandør.
+- Testet på fire ekte tegninger (A–D) fra samme leverandør.
+
+## Tillegg etter tegning C og D
+Fasit for C og D er regnet for hånd fra koordinatene. Krav: som for A og B, og A og B uendret.
+- T-rør: senter i avgreiningen, like lange gjennomløpsender. Uten mål brukes ASME B16.9, med flagg.
+- Piler som er brutt der de krysser andre streker, følges videre i samme retning.
+- «MM» på en ventil går til enden av ventilen, ikke til flensen.
+- Pakningsåpning uten mål får samme verdi som de målsatte på samme tegning, og nabodelen flagges.
+- LR-radius for DN15–DN40 ligger i isoRoute.js. Tabellen i geometryEngine.js er ikke endret.

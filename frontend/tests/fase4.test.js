@@ -70,3 +70,28 @@ test("Fase 4: en rørende uten mål tegnes ikke", () => {
   assert.ok(warnings.some((w) => /mangler mål og er ikke tegnet/.test(w)));
   assert.ok(DIR.UP);
 });
+
+test("Fase 4: T-rør får grenpunkt, og en brutt pil følges til riktig del", () => {
+  const { content: d, mto, points: { c1, c2 } } = sampleRoute();
+  const at = (p, v, k) => [p[0] + v[0] * k, p[1] + v[1] * k];
+  // T-rør midt på østløpet, 750 mm fra hjørne 1, med en gren opp på 300 mm.
+  const m = [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2], top = at(m, DIR.UP, 60);
+  d.pipe(m, top);
+  [at(m, DIR.E, -12), at(m, DIR.E, 12), at(m, DIR.UP, 12)].forEach(d.weld);
+  d.dim(c1, m, DIR.N, 750, 45); d.dim(m, top, DIR.N, 300);
+  // Pilen har et hull der den krysser en annen strek.
+  const tip = at(m, DIR.S, 3), dir = [0.6, 0.8], p = (k) => at(tip, dir, k);
+  d.text(p(45)[0] + 2, p(45)[1] + 3, "7");
+  const x = p(45)[0], y = p(45)[1];
+  d.line([[x, y - 5], [x + 9, y - 5], [x + 9, y + 3.7], [x, y + 3.7], [x, y - 5]]);
+  d.line([p(45), p(26)]); d.line([p(20), tip]);
+  const n = [-dir[1], dir[0]];
+  d.line([at(at(tip, dir, 2.8), n, 0.5), tip, at(at(tip, dir, 2.8), n, -0.5)]);
+  const rows = [...mto.filter((r) => r.item_no !== "2"), { item_no: "7", quantity: 1, component: "Tee", size_dn_nps: "DN200xDN100", length_mm: null, description: "TEE RED" }];
+  const tee = solveIsoRoute(d, rows).components.find((c) => c.component === "Tee");
+  assert.ok(tee);
+  nearPoint(tee.centre, [750, 0, 1007.5]);
+  near(tee.length_mm, 356, 1);
+  nearPoint(tee.branch_points[0], [750, 0, 1163.5]);
+  assert.match(tee._reviewReasons[0], /B16\.9/);
+});
