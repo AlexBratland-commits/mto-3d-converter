@@ -204,6 +204,7 @@ summary { cursor: pointer; font-weight: 500; font-size: 0.9rem; }
 /* ── 3D og frosne komponenter (kun CSS) ────────────────────────── */
 .viewer > .mt-8, .results > .mt-8 { margin-top: 0; }
 .viewer .rounded-lg.overflow-hidden { border: 1px solid var(--border); border-radius: 10px; height: min(600px, 68vh) !important; }
+.insulation-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem; font-size: 0.875rem; color: var(--text-dim); }
 .summary-box { display: grid; gap: 1px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--border); }
 .summary-tile { padding: 1.1rem 1.25rem; background: var(--panel); }
 .summary-tile .num { font: 500 1.75rem/1 var(--font-mono); letter-spacing: -0.04em; color: var(--text) !important; }

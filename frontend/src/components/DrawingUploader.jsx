@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { readDrawingFile, readDrawingRoute } from "../services/drawingFiles";
 import { RouteError } from "../services/isoRoute";
 import { renderRegions, renderThumbnail, REGIONS } from "../services/drawingRaster";
+import { withInsulation } from "../services/insulation";
 import { analyzeRoute, analyzePcf, runOCR } from "../services/analysis";
 import { readMtoWithAI } from "../services/mtoReader";
 import { parsePCFFile } from "../services/pcfImport";
@@ -146,7 +147,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       const compared = own.map((r) => (r.size_dn_nps ? r : { ...r, size_dn_nps: parsed.find((c) => c.item_no && c.item_no === String(r.item_no))?.size_dn_nps || r.size_dn_nps }));
       const { components, diagnostics } = analyzePcf(parsed, [], compared);
       diagnostics.drawingNotes = [...warnings, ...off];
-      onResult(components, diagnostics, compared);
+      onResult(withInsulation(components, lomRows, active, pages), diagnostics, compared);
       notify(`${components.length} deler lest fra tegningen uten AI. ${checks.length - off.length} av ${checks.length} kontroller stemmer.`, off.length ? "bad" : "ok");
       onGoTo("model");
     } catch (err) {
@@ -173,7 +174,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
         images, apiKey, model: settings.model, orientation: settings.orientation, customStandards: settings.customStandards,
         ocrTexts, lomItems, facts: { dimensions: active.dimensions, coordinates: active.coordinates }, origin, onProgress: setBusy,
       });
-      onResult(components, diagnostics, lomItems);
+      onResult(withInsulation(components, lomRows, active, pages), diagnostics, lomItems);
       onGoTo("model");
     } catch (err) {
       console.error("Analysen feilet:", err);

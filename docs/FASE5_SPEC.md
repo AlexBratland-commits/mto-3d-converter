@@ -33,3 +33,10 @@ får 100 % på alle fire tallene.
 - Infokort i målmodus: klikk på delen åpner. Ny klikk på delen, klikk utenfor, ×, Esc eller «Mål AV»
   lukker. Bare ett låst kort om gangen. Støtter og plugger følger samme regel, uten fast etikett.
 - Kortet på en oppdelt del viser hele delens mål, ikke målet på biten.
+
+## 5h Isolasjon som gjennomsiktig lag (bestilt av eier)
+- Tykkelsen kommer bare fra tegningens tittelfelt. Ventiler og flenser bruker enhetslistens tykkelse, så en
+  markert enhet med annen klasse uten oppgitt tykkelse får null, ikke noe lag, og nevnes ved bryteren.
+- Støtter får ikke lag. Uten lest tittelfelt endres ingenting.
+- Laget tegnes utenpå delen i samme målestokk som røret og kan slås av og på. STEP er uendret.
+- PASS: kjent tykkelse gir lag på alle rørdeler, ukjent gir null, prosenttall og STEP er som før.

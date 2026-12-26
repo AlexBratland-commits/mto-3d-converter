@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import { downloadStepFile } from "./services/stepExport";
 import { downloadWorkbook, mtoRow } from "./services/workbookExport";
 import { buildUnits } from "./services/units";
+import { insulationSummary } from "./services/insulation";
 import { modelledItems } from "./services/analysis";
 import { parsePrimaryDN } from "./services/parseUtils";
 import { clearActiveProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
@@ -59,6 +60,7 @@ export default function App() {
   const [resultLom, setResultLom] = useState([]);
   const [settings, setSettings] = useState(defaultSettings);
   const [asmeOn, setAsmeOn] = useState(true);
+  const [insulationOn, setInsulationOn] = useState(true);
   const [showDimensions, setShowDimensions] = useState(false);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem("mto3d_openrouter_key") || "");
   const [viewerKey, setViewerKey] = useState(0);
@@ -129,7 +131,11 @@ export default function App() {
   // PCF-skriveren slo på samme måte sifrene sammen til størrelse 200100.
   const cadComponents = useMemo(() => (components || []).map((c) => { const dn = parsePrimaryDN(c.size_dn_nps); return dn ? { ...c, size_dn_nps: `DN${dn}` } : c; }), [components]);
   // [FASE 3e] F9: visningen har Y opp, modellen har Z opp.
-  const viewComponents = useMemo(() => toView(components || []), [components]);
+  const viewComponents = useMemo(() => {
+    const view = toView(components || []);
+    return insulationOn ? view : view.map((c) => ({ ...c, _hideInsulation: true }));
+  }, [components, insulationOn]);
+  const insulation = useMemo(() => insulationSummary(components || []), [components]);
   const exportStep = () => {
     const unknown = components.filter((c) => c.component !== "Support" && !parsePrimaryDN(c.size_dn_nps)).length;
     if (!downloadStepFile(toCad(components), "MTO_Export.stp")) notify("Ingen brukbare koordinater, så det ble ikke laget noen STEP-fil.", "warn");
@@ -225,6 +231,14 @@ export default function App() {
         {view === "model" && (components ? (
           <>
             <DiagnosticsPanel diagnostics={diagnostics} />
+            <div className="insulation-bar">
+              {insulation.thicknesses.length > 0 ? (
+                <>
+                  <button type="button" className="btn" aria-pressed={insulationOn} onClick={() => setInsulationOn((p) => !p)}>Isolasjon {insulationOn ? "PÅ" : "AV"}</button>
+                  <span>{insulation.thicknesses.join(" / ")} mm fra tegningen.{insulation.missing.length > 0 && ` Tykkelse mangler for ${insulation.missing.join(", ")}.`}</span>
+                </>
+              ) : <span>Ingen isolasjonstykkelse funnet på tegningen.</span>}
+            </div>
             <div className="viewer">
               <Suspense fallback={<div className="progress" role="status"><span className="progress-bar" />Henter 3D-visningen</div>}>
                 <Viewer3D key={viewerKey} components={viewComponents} asmeOn={asmeOn} onToggleAsme={() => setAsmeOn((p) => !p)} />

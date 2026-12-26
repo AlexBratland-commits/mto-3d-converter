@@ -88,7 +88,7 @@ export function joinParts(components = []) {
     if (gap <= ROUNDING && side && isType(from, /^pipe$/i)) { out[k] = setEnd(out[k], side, a); return; }
     if (gap < GASKET_MIN || gap > GASKET_MAX || ![c, from].some((x) => isType(x, /flange|valve/i))) return;
     const flange = [from, c].find((x) => isType(x, /flange/i) && x.size_dn_nps) || c;
-    gaskets.push({ id: `${c.id}-pakning`, component: "Pakning", size_dn_nps: flange.size_dn_nps, start_x: p[0], start_y: p[1], start_z: p[2], end_x: a[0], end_y: a[1], end_z: a[2] });
+    gaskets.push({ id: `${c.id}-pakning`, component: "Pakning", size_dn_nps: flange.size_dn_nps, insulation_thickness_mm: flange.insulation_thickness_mm, start_x: p[0], start_y: p[1], start_z: p[2], end_x: a[0], end_y: a[1], end_z: a[2] });
   });
   return [...out, ...gaskets];
 }

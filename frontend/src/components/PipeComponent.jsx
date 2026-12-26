@@ -83,6 +83,7 @@ function InfoCard({ component, dn, type, length, position, locked, onClose }) {
         {component.tag && <div>{component.tag}</div>}
         {component.size_dn_nps && <div style={{ color: "#94a3b8" }}>📏 {component.size_dn_nps}</div>}
         {dn && <div style={{ color: "#94a3b8" }}>⌀ UD {getOD(dn).toFixed(1)} mm</div>}
+        {component.insulation_thickness_mm > 0 && <div style={{ color: "#ffb066" }}>Isolasjon {component.insulation_thickness_mm} mm</div>}
         {type === 'bend' && dn && <div style={{ color: "#94a3b8" }}>↩ Bend-radius {getBendRadius(dn)} mm (LR)</div>}
         {component._text ? <div style={{ color: "#94a3b8" }}>📐 {component._text}</div> : length >= 1 && <div style={{ color: "#94a3b8" }}>📐 {Math.round(length)} mm</div>}
         {component.pressure_bar > 0 && <div>🔴 {component.pressure_bar} bar</div>}
@@ -133,7 +134,8 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
   const smallDn = parseDN(String(component.size_dn_nps || '').split('x')[1]);
   const smallRadius = smallDn ? (asmeOn ? (getOD(smallDn) / 2) * 0.35 : smallDn / 2) : radius * 0.65;
 
-  const insulationThickness = (component.insulation_thickness_mm || 0) / 2;
+  // [FASE 5-FIKS] Laget ligger utenpå delen, i samme målestokk som rørdiameteren.
+  const insulationThickness = component._hideInsulation ? 0 : (component.insulation_thickness_mm || 0) * (asmeOn ? 0.35 : 1);
 
   const start = new THREE.Vector3(component.start_x || 0, component.start_y || 0, component.start_z || 0);
   const end = new THREE.Vector3(component.end_x || 0, component.end_y || 0, component.end_z || 0);
@@ -141,7 +143,6 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
   const midPoint = start.clone().add(end).multiplyScalar(0.5);
 
   let geometry, position, quaternion;
-  let skipInsulation = false;
 
   // Fiks 2 (Fra Claude): Håndter punkt-komponenter (lengde 0) som synlige kuler, ikke usynlige advarsler
   if (length < 1.0 && !component.component?.toLowerCase().includes('tee') && !component.component?.toLowerCase().includes('flange')) {
@@ -162,7 +163,6 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
       geometry = <torusGeometry args={[getBendRadius(dn), radius, 20, 48, Math.PI / 2]} />;
       position = bendData.position;
       quaternion = new THREE.Quaternion().setFromRotationMatrix(bendData.basis);
-      skipInsulation = true;
     }
   }
 
@@ -217,6 +217,11 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
 
   const material = createMaterial(color, type !== 'valve');
   const insulationMat = createInsulationMaterial();
+  // [FASE 5-FIKS] Delens ytterste radius i hver ende [slutt, start], så laget aldri havner inni delen.
+  const wide = asmeOn && (type === 'flange' || component.component === 'Pakning') ? 1.7 : asmeOn && type === 'valve' ? (component._round ? 1.1 : 1.56) : 1;
+  const outer = asmeOn && type === 'reducer' ? (component._smallAtStart ? [radius, smallRadius] : [smallRadius, radius])
+    : asmeOn && type === 'weldlet' ? [radius, radius * 1.5] : [radius * wide, radius * wide];
+  const closed = wide > 1.2;
   return (
     <group>
       <mesh
@@ -231,10 +236,9 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
         <primitive object={material} attach="material" />
       </mesh>
 
-      {insulationThickness > 0 && !skipInsulation && (
-        <mesh position={position} quaternion={quaternion}>
-          {length < 0.01 ? <sphereGeometry args={[radius + insulationThickness, 20, 20]} /> :
-            <capsuleGeometry args={[radius + insulationThickness, Math.max(0.1, length - (radius + insulationThickness) * 2), 12, 24]} />}
+      {insulationThickness > 0 && (
+        <mesh position={midPoint} quaternion={new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize())}>
+          <cylinderGeometry args={[outer[0] + insulationThickness, outer[1] + insulationThickness, length, 32, 1, !closed]} />
           <primitive object={insulationMat} attach="material" />
         </mesh>
       )}
