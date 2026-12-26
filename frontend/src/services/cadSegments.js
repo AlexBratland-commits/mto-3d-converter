@@ -40,18 +40,28 @@ const segment = (c, a, b, name, suffix) => ({
   start_x: a[0], start_y: a[1], start_z: a[2], end_x: b[0], end_y: b[1], end_z: b[2],
 });
 
+/** [FASE 5-FIKS] Vinkelventil med rundt hjørne. Endene og senterlinjene er tegningens, buen er bare form. */
+function elbowBody(c, a, b) {
+  const u = sub(a, c.centre), v = sub(b, c.centre), reach = Math.min(len(u), len(v)) / 2;
+  const p = add(c.centre, unit(u), reach), q = add(c.centre, unit(v), reach);
+  const arc = arcPoints(p, c.centre, q);
+  const points = arc ? [a, ...arc.points, b] : [a, c.centre, b];
+  const text = `${Math.round(len(u))} + ${Math.round(len(v))} mm`;
+  return points.slice(1).map((e, i) => ({ ...segment(c, points[i], e, c.component, `v${i + 1}`), _round: true, _text: text }));
+}
+
 export function toSegments(components = []) {
   return components.flatMap((c) => {
     if (!c.centre) return [c];
     const a = startOf(c), b = endOf(c);
     if (/bend|elbow/i.test(c.component)) {
       const arc = arcPoints(a, c.centre, b);
-      return arc ? arc.points.slice(1).map((p, i) => segment(c, arc.points[i], p, "Bue", i + 1)) : [c];
+      return arc ? arc.points.slice(1).map((p, i) => ({ ...segment(c, arc.points[i], p, "Bue", i + 1), _name: c.component, _text: `${Math.round(arc.angle * 100) / 100}°, radius ${Math.round(arc.radius)} mm` })) : [c];
     }
     // Vinkelventil: gå via senter i stedet for rett over hjørnet.
     const ab = sub(b, a), ac = sub(c.centre, a);
     const offAxis = len(ab) > 0 && len(sub(ac, ab.map((v) => (v * dot(ac, ab)) / dot(ab, ab)))) > 1;
-    const run = offAxis && /valve|instrument/i.test(c.component) ? [segment(c, a, c.centre, c.component, "a"), segment(c, c.centre, b, c.component, "b")] : [c];
+    const run = offAxis && /valve|instrument/i.test(c.component) ? elbowBody(c, a, b) : [c];
     return [...run, ...(c.branch_points || []).map((p, i) => segment(c, c.centre, p, c.component === "Tee" ? "Tee" : c.component, `g${i + 1}`))];
   });
 }

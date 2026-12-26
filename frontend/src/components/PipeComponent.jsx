@@ -1,4 +1,4 @@
-import { useRef, useState, useMemo } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { Html } from "@react-three/drei";
 
@@ -67,10 +67,60 @@ function buildBendGeometry(comp, tubeRadius, bendRadius, idx, components) {
   return { geometry: geom, position: center, basis };
 }
 
+// [FASE 5-FIKS] Bare ett infokort er låst om gangen. Her ligger funksjonen som lukker det.
+let closeOpenCard = null;
+
+function InfoCard({ component, dn, type, length, position, locked, onClose }) {
+  const name = component._name || component.component || '?';
+  return (
+    <Html position={position} center style={{ pointerEvents: "none" }} zIndexRange={[30, 0]}>
+      <div style={{ position: "relative", background: "rgba(10,16,30,0.92)", color: "#f0f4fa", padding: locked ? "10px 38px 10px 14px" : "10px 14px", borderRadius: "12px", fontSize: "12px", fontFamily: "Inter, sans-serif", whiteSpace: "nowrap", border: "1px solid rgba(255,255,255,0.1)", boxShadow: "0 8px 32px rgba(0,0,0,0.6)", backdropFilter: "blur(12px)", lineHeight: "1.5" }}>
+        {locked && (
+          <button type="button" aria-label="Lukk" onClick={onClose}
+            style={{ position: "absolute", top: 4, right: 4, width: 28, height: 28, pointerEvents: "auto", cursor: "pointer", background: "none", border: 0, color: "#f0f4fa", fontSize: "18px", lineHeight: 1 }}>×</button>
+        )}
+        <strong style={{ color: "#fff" }}>{name}</strong>
+        {component.tag && <div>{component.tag}</div>}
+        {component.size_dn_nps && <div style={{ color: "#94a3b8" }}>📏 {component.size_dn_nps}</div>}
+        {dn && <div style={{ color: "#94a3b8" }}>⌀ UD {getOD(dn).toFixed(1)} mm</div>}
+        {type === 'bend' && dn && <div style={{ color: "#94a3b8" }}>↩ Bend-radius {getBendRadius(dn)} mm (LR)</div>}
+        {component._text ? <div style={{ color: "#94a3b8" }}>📐 {component._text}</div> : length >= 1 && <div style={{ color: "#94a3b8" }}>📐 {Math.round(length)} mm</div>}
+        {component.pressure_bar > 0 && <div>🔴 {component.pressure_bar} bar</div>}
+        {component.temperature_c > 0 && <div>🌡 {component.temperature_c}°C</div>}
+        {component.line_no && <div>🔗 {component.line_no}</div>}
+        {component.direction && !component._text && <div>🧭 {component.direction}</div>}
+      </div>
+    </Html>
+  );
+}
+
 export default function PipeComponent({ component, asmeOn, showDimensions, components, index }) {
   const meshRef = useRef();
   const [hovered, setHovered] = useState(false);
   const [clicked, setClicked] = useState(false);
+
+  // [FASE 5-FIKS] Kortet lukkes med ny klikk, klikk utenfor, ×, Esc eller når målmodus slås av.
+  const close = useRef(() => setClicked(false)).current;
+  const toggle = (e) => {
+    e.stopPropagation();
+    if (closeOpenCard && closeOpenCard !== close) closeOpenCard();
+    closeOpenCard = clicked ? null : close;
+    setClicked(!clicked);
+  };
+  useEffect(() => { if (!showDimensions) close(); }, [showDimensions, close]);
+  useEffect(() => {
+    if (!clicked) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [clicked, close]);
+  const pointer = {
+    onPointerOver: (e) => { e.stopPropagation(); setHovered(true); document.body.style.cursor = "pointer"; },
+    onPointerOut: () => { setHovered(false); document.body.style.cursor = "auto"; },
+    onClick: showDimensions ? toggle : undefined,
+    onPointerMissed: close,
+  };
+  const showInfo = (hovered || clicked) && showDimensions;
 
   const type = classifyType(component.component);
   const color = getCol(component.component);
@@ -97,17 +147,11 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
   if (length < 1.0 && !component.component?.toLowerCase().includes('tee') && !component.component?.toLowerCase().includes('flange')) {
     return (
       <group>
-        <mesh position={[start.x, start.y, start.z]} castShadow>
+        <mesh position={[start.x, start.y, start.z]} castShadow {...pointer}>
           <sphereGeometry args={[Math.max(radius * 0.9, 12), 16, 16]} />
           <primitive object={createMaterial('#3b82f6', false)} attach="material" />
         </mesh>
-        {showDimensions && (
-          <Html position={[start.x, start.y + 20, start.z]} center style={{ pointerEvents: "none" }}>
-            <div style={{ background: "rgba(59,130,246,0.85)", color: "white", padding: "4px 8px", borderRadius: "6px", fontSize: "10px", whiteSpace: "nowrap" }}>
-              {component.component || '?'}
-            </div>
-          </Html>
-        )}
+        {showInfo && <InfoCard component={component} dn={dn} type={type} length={0} position={[start.x, start.y + 60, start.z]} locked={clicked} onClose={close} />}
       </group>
     );
   }
@@ -135,6 +179,12 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
         : component._face === 'start' ? [[0, -half], [R, -half], [R, -half + h], [radius * 1.2, -half + h], [radius, half], [0, half]]
           : [[0, -half], [R, -half], [R, half], [0, half]];
       geometry = <latheGeometry args={[profile.map(([x, y]) => new THREE.Vector2(x, y)), 32]} />;
+      position = midPoint;
+      quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
+    } else if (component._round) {
+      // [FASE 5-FIKS] Vinkelventil: bitene går litt inn i hverandre, så hjørnet blir en glatt bue.
+      const r = asmeOn ? radius * 1.1 : radius;
+      geometry = <capsuleGeometry args={[r, length, 16, 32]} />;
       position = midPoint;
       quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
     } else if (asmeOn && type === 'valve') {
@@ -167,17 +217,13 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
 
   const material = createMaterial(color, type !== 'valve');
   const insulationMat = createInsulationMaterial();
-  const showInfo = (hovered || clicked) && showDimensions;
-
   return (
     <group>
       <mesh
         ref={meshRef}
         position={position}
         quaternion={quaternion}
-        onPointerOver={(e) => { e.stopPropagation(); setHovered(true); document.body.style.cursor = "pointer"; }}
-        onPointerOut={() => { setHovered(false); document.body.style.cursor = "auto"; }}
-        onClick={(e) => { e.stopPropagation(); setClicked(!clicked); }}
+        {...pointer}
         castShadow
         receiveShadow
       >
@@ -193,21 +239,7 @@ export default function PipeComponent({ component, asmeOn, showDimensions, compo
         </mesh>
       )}
 
-      {showInfo && (
-        <Html position={[midPoint.x, midPoint.y + radius + 100, midPoint.z]} center style={{ pointerEvents: "none" }}>
-          <div style={{ background: "rgba(10,16,30,0.92)", color: "#f0f4fa", padding: "10px 14px", borderRadius: "12px", fontSize: "12px", fontFamily: "Inter, sans-serif", whiteSpace: "nowrap", border: "1px solid rgba(255,255,255,0.1)", boxShadow: "0 8px 32px rgba(0,0,0,0.6)", backdropFilter: "blur(12px)", lineHeight: "1.5" }}>
-            <strong style={{ color: "#fff" }}>{component.component}</strong>
-            {component.size_dn_nps && <div style={{ color: "#94a3b8" }}>📏 {component.size_dn_nps}</div>}
-            {dn && <div style={{ color: "#94a3b8" }}>⌀ UD {getOD(dn).toFixed(1)} mm</div>}
-            {type === 'bend' && dn && <div style={{ color: "#94a3b8" }}>↩ Bend-radius {getBendRadius(dn)} mm (LR)</div>}
-            {length > 0 && <div style={{ color: "#94a3b8" }}>📐 {Math.round(length)} mm</div>}
-            {component.pressure_bar > 0 && <div>🔴 {component.pressure_bar} bar</div>}
-            {component.temperature_c > 0 && <div>🌡 {component.temperature_c}°C</div>}
-            {component.line_no && <div>🔗 {component.line_no}</div>}
-            {component.direction && <div>🧭 {component.direction}</div>}
-          </div>
-        </Html>
-      )}
+      {showInfo && <InfoCard component={component} dn={dn} type={type} length={length} position={[midPoint.x, midPoint.y + radius + 100, midPoint.z]} locked={clicked} onClose={close} />}
     </group>
   );
 }

@@ -30,3 +30,13 @@ test("Fase 5: olet har grenens størrelse, og flens og reduksjon vender riktig",
   assert.equal(view.find((c) => c.id === "2")._face, "end");
   assert.equal(view.find((c) => c.id === "5")._smallAtStart, false);
 });
+
+test("Fase 5: vinkelventil får rundt hjørne med samme inn- og utløp", () => {
+  const body = toCad([{ ...part("1", "Valve", "DN50xDN40", [0, 0, 0], [0, 140, 109], "START"), centre: [0, 0, 109] }]);
+  assert.deepEqual([body[0].start_x, body[0].start_y, body[0].start_z], [0, 0, 0]);
+  const last = body.at(-1);
+  assert.deepEqual([last.end_x, last.end_y, last.end_z], [0, 140, 109]);
+  body.slice(1).forEach((c, i) => assert.deepEqual([c.start_x, c.start_y, c.start_z], [body[i].end_x, body[i].end_y, body[i].end_z]));
+  assert.ok(body.length > 10);
+  assert.equal(body[0]._text, "109 + 140 mm");
+});

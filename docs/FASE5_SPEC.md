@@ -26,3 +26,10 @@ pilen treffer inntil 16 pt utenfor nøyaktig én slik ende og siste del der er e
 `length_mm` = null, `_lengthSource` = 'marker', flagg «Lengden er ikke oppgitt på tegningen».
 Ellers mangler den som før. PASS: alle andre deler uendret, og tegninger der bare pluggen manglet
 får 100 % på alle fire tallene.
+
+## 5g Buet hjørne og infokort (bestilt av eier)
+- Vinkelventil: hjørnet tegnes som bue i visning og STEP. Innløp, senterlinjer og utløp er uendret.
+  Buen er bare form (halve korteste ben) og er ikke et mål. PASS: ett sammenhengende legeme.
+- Infokort i målmodus: klikk på delen åpner. Ny klikk på delen, klikk utenfor, ×, Esc eller «Mål AV»
+  lukker. Bare ett låst kort om gangen. Støtter og plugger følger samme regel, uten fast etikett.
+- Kortet på en oppdelt del viser hele delens mål, ikke målet på biten.
