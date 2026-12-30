@@ -495,7 +495,8 @@ export function sanitizeRouteGeometry(routeItems, lomItems = null) {
       }
     } else {
       const aiLen = Number(cleanComp.length_mm);
-      if (aiLen && aiLen > 0 && !SUSPICIOUS.has(aiLen)) {
+      // [FASE 5-FIKS] Et rundt tall er et ekte mål når AI har skrevet av måltallet på tegningen.
+      if (aiLen && aiLen > 0 && (!SUSPICIOUS.has(aiLen) || Number(cleanComp.dimension_text) === aiLen)) {
         cleanComp._lengthSource = 'AI_vision';
       } else if (ASME_LENGTHS[type]) {
         cleanComp.length_mm = asmeLen;

@@ -31,6 +31,16 @@ For HVER Pipe:
 4. Konverter til heltall i "length_mm".
 5. Hvis du ikke kan lese tallet, sett BOTH "length_mm": null og "dimension_text": null. IKKE FINN PÅ ET TALL.
 
+For Valve, Flange og Reducer:
+- Har delen egen dimensjonslinje, les den på samme måte og fyll ut "dimension_text" og "length_mm". Ellers null.
+- Går et mål fra hjørnet av en bend til en flens uten rør imellom, hører målet til flensen.
+- Olet og Tee: "length_mm" er alltid null. Målet til grenpunktet hører til røret.
+
+═══ KOORDINATER ═══
+Står det koordinater (E, N, EL) ved endene av røret, skriv dem av i "endpoints" ved siden av "components":
+"endpoints": [{"component_id": "<id>", "at": "start|end", "east": <tall>, "north": <tall>, "el": <tall>}]
+Ta med ALLE ender. Begynn med starten av første rør. Kan du ikke lese dem: utelat dem. ALDRI gjett.
+
 Du er ikke en forklarings-AI. Returner kun JSON.`;
 };
 
@@ -70,7 +80,7 @@ ORIENTERING: ${orientationInfo[orientation] || orientationInfo.elevation}
  BILDENE: Første bilde er hele tegneflaten. De andre er ZOOM av SAMME tegning, med overlapp. Tell aldri en komponent to ganger fordi den vises i flere bilder.
  ${buildExpectedCountsChecklist(lomItems)}
 
-Returner KUN JSON: {"components": [...]}`;
+Returner KUN JSON: {"components": [...], "endpoints": [...]}`;
 };
 
 // [FASE 3-FIKS] Felles MTO-prompt for MTO- og tegningsfanen. Leser tittelfeltet i samme kall,

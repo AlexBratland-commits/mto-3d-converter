@@ -91,3 +91,19 @@ AI skriver av raden. Koden kontrollerer den mot seg selv, også når to lesninge
 - Bolter har ingen rørstørrelse: tallet først i boltraden er lengden og skal ikke gi OD.
 - OCR er støtte og får 30 sekunder. Er den sperret eller treg, bygges modellen uten.
 - PASS: et svar som starter, men aldri blir ferdig, stopper på tidsgrensen, og 3D-modellen vises.
+
+## 5o Mål fra tegningen går foran standardmål i AI-ruten
+Årsak: `placeShortOffset` bruker alltid standardlengde, også når AI har lest et mål. `buildRouteFromGraph`,
+plasseringsfunksjonene og de frosne filene endres ikke. Koordinatene beregnes før, i `routePlacement.js`,
+og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for PCF.
+- Lest lengde på ventil, flens, reduksjon m.m. brukes som den er. Runde tall godtas når måltallet er avskrevet.
+- Olet og T-stykke uten mål ligger i grenpunktet og tar ingen lengde av hovedrøret.
+- Flens uten eget mål ligger inni nabodelens mål (rør eller ventil i samme retning). Totalmålet beholdes.
+  Rett etter et bend finnes alltid et mål fra hjørnet. Er det ikke lest, flagges flensen.
+- Andre deler uten lest mål får standardlengde som før, men flagges, og modellen får ikke grønn melding.
+- AI skriver av koordinatene ved endene. Koden sammenligner avstanden mellom dem med modellen. Avvik over 30 mm
+  varsles med retning og størrelse. Ingenting flyttes automatisk.
+- Flenssymboler som svarer til klemme og nav i materiallisten er ikke «ikke i MTO».
+- Isolasjon slås opp på type og størrelse når delen mangler tag. Ulik eller ukjent tykkelse gir null, aldri linjens.
+- PASS (oppdiktet rute): 700 + 400 + ventil 900 ender på 2000, gren på 700, flens inni målet, utelatt mål på 150
+  oppdages av koordinatene, ventil med ukjent tykkelse vises uten isolasjon, 11 ISOGEN-ark uendret.

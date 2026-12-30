@@ -1,0 +1,107 @@
+import { estimateComponentLength, getVector, parseBendParts, resolveParent } from "./geometryEngine.js";
+import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils.js";
+
+/* [FASE 5-FIKS] Plasserer AI-ruten med målene som er lest fra tegningen. */
+const THIN = new Set(["Flange", "Spectacle Blind", "Drip Ring"]);
+const IN_LINE = new Set(["Valve", "Reducer", "Nipple", ...THIN]);
+const TOLERANCE_MM = 30; // pakninger og avrunding
+const dirOf = (c) => String(c.direction || "").trim().toUpperCase();
+const isRead = (c) => c._lengthSource === "AI_vision" && Number(c.length_mm) > 0;
+const flag = (c, reason) => ({ ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
+
+/** Gir hver del start- og sluttpunkt. Kan ruten ikke følges, returneres delene urørt. */
+export function placeRoute(items, origin = { x: 0, y: 0, z: 0 }) {
+  const byId = new Map(items.map((c) => [String(c.id), { ...c }]));
+  if (byId.size !== items.length) return items;
+  const parentOf = (c) => { const p = String(resolveParent(c.connects_from, byId) ?? ""); return byId.has(p) ? p : null; };
+  const children = new Map(items.map((c) => [String(c.id), []]));
+  items.forEach((c) => { const p = parentOf(c); if (p) children.get(p).push(String(c.id)); });
+
+  const advance = new Map();
+  byId.forEach((c, id) => {
+    if (c.component === "Pipe") advance.set(id, Number(c.length_mm) || 0);
+    else if (IN_LINE.has(c.component) && isRead(c)) advance.set(id, Number(c.length_mm));
+    else if (c.component === "Tee" && isRead(c)) advance.set(id, Number(c.length_mm));
+    else advance.set(id, 0);
+    if (c.component === "Weldlet" || (c.component === "Tee" && !isRead(c))) Object.assign(c, { length_mm: null, _lengthSource: "marker" });
+  });
+
+  // Flens uten eget mål er en del av nabodelens mål. Den tar plass fra nabodelen, ikke i tillegg.
+  const hosts = (h, c) => h && dirOf(h) === dirOf(c) && (h.component === "Pipe" ? h.length_mm > 0 : h.component === "Valve" && isRead(h));
+  const search = (c, step) => {
+    for (let id = step(String(c.id)), n = 0; id && n < items.length; id = step(id), n++) {
+      const h = byId.get(id);
+      if (hosts(h, c)) return id;
+      if (!THIN.has(h.component) || isRead(h) || dirOf(h) !== dirOf(c)) return null;
+    }
+    return null;
+  };
+  const only = (id) => (children.get(id).length === 1 ? children.get(id)[0] : null);
+  const up = (id) => { const p = parentOf(byId.get(id)); return p && children.get(p).length === 1 ? p : null; };
+  byId.forEach((c, id) => {
+    if (!IN_LINE.has(c.component) || isRead(c)) return;
+    const size = estimateComponentLength(c.component, parsePrimaryDN(c.size_dn_nps) || 100);
+    advance.set(id, size);
+    // Rett etter et bend finnes det alltid et mål fra hjørnet. Er det ikke lest, må det synes.
+    if (THIN.has(c.component) && byId.get(parentOf(c))?.component !== "Bend") {
+      const fits = (h) => h && advance.get(h) - size >= Number(byId.get(h).length_mm) / 2;
+      const before = search(c, up), host = [before, search(c, only)].find(fits);
+      if (host) {
+        advance.set(host, advance.get(host) - size);
+        // Målet slutter etter flensen. Koordinatkontrollen må bruke enden av hele målet.
+        if (host === before) byId.get(host)._innerFlange_mm = (byId.get(host)._innerFlange_mm || 0) + size;
+        return;
+      }
+    }
+    byId.set(id, { ...flag(c, `Lengden er ikke lest fra tegningen. Modellen bruker standardmålet ${size} mm`), _estimatedLength: true });
+  });
+
+  const placed = new Map();
+  items.filter((c) => !parentOf(c)).forEach((root, chain) => {
+    const queue = [{ id: String(root.id), at: [origin.x + chain * 3000, origin.y, origin.z], dir: null }];
+    while (queue.length) {
+      const { id, at, dir } = queue.shift();
+      if (placed.has(id)) continue;
+      const c = byId.get(id);
+      const turn = c.component === "Bend" ? parseBendParts(c.direction) : null;
+      const vec = getVector(c.direction) || getVector(dir) || [0, 0, 0];
+      const end = at.map((v, i) => Math.round((v + vec[i] * advance.get(id)) * 1000) / 1000);
+      placed.set(id, { ...c, start_x: at[0], start_y: at[1], start_z: at[2], end_x: end[0], end_y: end[1], end_z: end[2] });
+      children.get(id).forEach((k) => queue.push({ id: k, at: end, dir: turn ? turn[1] : c.direction || dir }));
+    }
+  });
+  return placed.size === items.length ? items.map((c) => placed.get(String(c.id))) : items;
+}
+
+/** Koordinatene på tegningen er en uavhengig kontroll av alle målene. Avvik varsles, ingenting flyttes. */
+export function checkEndpoints(components, endpoints) {
+  const num = (v) => (v === null || v === undefined || v === "" ? NaN : Number(String(v).replace(/\s/g, "")));
+  const known = (Array.isArray(endpoints) ? endpoints : []).flatMap((e) => {
+    const c = components.find((x) => String(x.id) === String(e?.component_id));
+    const real = [num(e?.east), num(e?.north), num(e?.el)];
+    if (!c || !Number.isFinite(c.start_x) || real.some((v) => !Number.isFinite(v))) return [];
+    const s = e.at === "start" ? "start" : "end";
+    const vec = getVector(c.direction) || [0, 0, 0], inner = s === "end" ? c._innerFlange_mm || 0 : 0;
+    return [{ c, real, model: [c[`${s}_x`], c[`${s}_y`], c[`${s}_z`]].map((v, i) => v + vec[i] * inner) }];
+  });
+  const [ref, ...rest] = known;
+  const notes = rest.flatMap(({ c, real, model }) => {
+    const off = real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
+    const wrong = off.map((v, i) => [v, [["øst", "vest"], ["nord", "sør"], ["opp", "ned"]][i]]).filter(([v]) => Math.abs(v) > TOLERANCE_MM);
+    return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål mangler eller er lest feil.`] : [];
+  });
+  return { checked: rest.length, notes };
+}
+
+/** Klemme og nav tegnes med flenssymbol. De er i materiallisten, bare under et annet navn. */
+export function withoutJoints(extraIssues, rows) {
+  const joints = new Map();
+  rows.filter((r) => /^(kobling|hub)$/i.test(r.component || "")).forEach((r) => {
+    const k = canonicalSizeKey(r.size_dn_nps);
+    joints.set(k, (joints.get(k) || 0) + (Number(r.quantity) || 1));
+  });
+  return extraIssues.flatMap((i) => {
+    const left = i.component === "Flange" ? i.extra - (joints.get(i.size) || 0) : i.extra;
+    return left > 0 ? [{ ...i, extra: left }] : [];
+  });
+}

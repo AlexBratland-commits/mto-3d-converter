@@ -3,6 +3,7 @@ import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
+import { placeRoute, checkEndpoints, withoutJoints } from "./routePlacement.js";
 
 /* ================================================================
    [FASE 3b] Analysekjeden, flyttet ut av DrawingUploader.jsx slik at UI og
@@ -138,7 +139,7 @@ const toRouteItem = (raw) => {
 
 function mergeSafely(lomItems, items, origin) {
   try {
-    return mergeAndCalculate(lomItems, items, origin);
+    return mergeAndCalculate(lomItems, placeRoute(items, origin), origin); // [FASE 5-FIKS]
   } catch (err) {
     console.warn("mergeAndCalculate feilet, tvinger lineær geometri:", err);
     return {
@@ -204,6 +205,13 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   }
 
   const { components, diagnostics } = splitResult(result, lom);
+  // [FASE 5-FIKS]
+  diagnostics.extraIssues = withoutJoints(diagnostics.extraIssues, lomItems);
+  const ends = checkEndpoints(components, json?.endpoints);
+  const guessed = components.filter((c) => c._estimatedLength).length;
+  diagnostics.drawingNotes = [...ends.notes, ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
+    ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."])];
+  if (!diagnostics.lomIssues.length && !diagnostics.extraIssues.length && !diagnostics.continuityIssues.length) diagnostics.reconciliationStatus = "safe";
   if (truncated) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, "Svaret fra modellen ble kuttet. Komponenter kan mangle."];
   if (dims.unmatched) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `${dims.unmatched} rørlengder finnes ikke som måltall på tegningen. Se radene merket «Kontroller».`];
   return { components, diagnostics };

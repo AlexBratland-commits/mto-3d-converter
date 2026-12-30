@@ -1,4 +1,5 @@
 import { buildUnits } from "./units.js";
+import { canonicalSizeKey } from "./parseUtils.js";
 import { normalizeComponentName } from "./geometryEngine.js";
 
 /* [FASE 5-FIKS] Isolasjonstykkelse per del. Bare tall fra tegningen brukes. Ukjent er null, aldri linjens verdi. */
@@ -14,6 +15,13 @@ export function withInsulation(components = [], rows = [], page = null, pages = 
     if (name === "Support") return { ...c, insulation_thickness_mm: null };
     const unit = units.find((u) => (c.tag && u.tag === c.tag)
       || (u.pageKey === page.key && UNIT_TYPE[name] === u.type && c.item_no && u.position === String(c.item_no)));
+    if (!unit && !c.tag && !c.item_no) {
+      // AI-ruten har ikke posisjonsnummer. Er enhetene av samme type og størrelse ulike, vet vi ikke hvilken det er.
+      const size = canonicalSizeKey(c.size_dn_nps);
+      const same = units.filter((u) => u.pageKey === page.key && UNIT_TYPE[name] === u.type && canonicalSizeKey(u.size) === size);
+      const values = new Set(same.map((u) => u.insulation_thickness_mm ?? null));
+      if (same.length) return { ...c, insulation_thickness_mm: values.size === 1 ? [...values][0] : null };
+    }
     return { ...c, insulation_thickness_mm: unit ? unit.insulation_thickness_mm : line };
   });
 }
