@@ -158,3 +158,11 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
   to olet-er i samme retning. Meldes og flagges. To olet-er i ulik retning er lov.
 - AI får se på nytt på disse stedene. Ingenting flyttes eller legges til av koden.
 - PASS: riktig rute gir ingen melding, manglende grener og sammenfallende avgreininger meldes selv om endene stemmer.
+
+## 5u Rett en lengde i 3D-tabellen, og modellen følger med
+- Endres lengden på rør, ventil, flens, reduksjon, nippel, brilleblind eller dryppring, flyttes enden av delen og alt etter
+  den like mye som lengden ble endret. Resten av ruten står stille. Tom eller ugyldig lengde flytter ingenting.
+- Endrer brukeren koordinater på samme rad selv, gjelder de, og koden flytter ingenting for den raden.
+- Kilden på raden blir `manual`, og varsler om lengden fjernes. Kontrollen mot koordinater, T-stykker og manglende mål
+  regnes på nytt etter endringen.
+- PASS: ett feillest mål rettes i tabellen i nettleseren, enden flyttes, meldingen forsvinner, andre grener er uendret.

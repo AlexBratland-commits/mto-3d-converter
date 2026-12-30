@@ -6,6 +6,7 @@ import { buildUnits } from "./services/units";
 import { insulationSummary } from "./services/insulation";
 import { modelledItems } from "./services/analysis";
 import { parsePrimaryDN } from "./services/parseUtils";
+import { applyLengthEdits, routeNotes } from "./services/routePlacement";
 import { clearActiveProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
 import DrawingUploader from "./components/DrawingUploader";
 import LOMTabellUploader from "./components/LOMTabellUploader";
@@ -92,6 +93,15 @@ export default function App() {
   useEffect(() => { persist("pages", pages); }, [pages, persist]);
   useEffect(() => { persist("aiComponents", components); }, [components, persist]);
   useEffect(() => { persist("diagnostics", { ...diagnostics, resultLom }); }, [diagnostics, resultLom, persist]);
+
+  // [FASE 5-FIKS] En rettet lengde flytter modellen, og kontrollen mot tegningen regnes på nytt.
+  const editComponents = (rows) => {
+    const moved = applyLengthEdits(components || [], rows);
+    if (!diagnostics.endpoints) { setComponents(moved); return; }
+    const { components: checked, notes } = routeNotes(moved, diagnostics.endpoints);
+    setComponents(checked);
+    setDiagnostics((d) => ({ ...d, drawingNotes: notes }));
+  };
 
   // [FASE 5-FIKS] Uten prosjekt blir alt borte når siden lastes på nytt. Da spør nettleseren først.
   const unsaved = lomRows.length > 0 || !!components;
@@ -275,7 +285,7 @@ export default function App() {
                 onExportJSON={() => saveFile(JSON.stringify(components, null, 2), "MTO_Export.json", "application/json")}
                 onExportCSV={() => saveFile(csv(components.map(({ centre: _c, branch_points: _b, ...c }) => c)), "MTO_Export.csv", "text/csv")} onExportSTEP={exportStep} onExportZIP={exportZip} />
             </div>
-            <EditableTable data={components} onDataChange={setComponents} />
+            <EditableTable data={components} onDataChange={editComponents} />
           </>
         ) : noModel)}
 

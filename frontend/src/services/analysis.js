@@ -3,7 +3,7 @@ import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
-import { placeRoute, checkEndpoints, checkStructure, withoutJoints } from "./routePlacement.js";
+import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints } from "./routePlacement.js";
 
 /* ================================================================
    [FASE 3b] Analysekjeden, flyttet ut av DrawingUploader.jsx slik at UI og
@@ -250,14 +250,11 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
 
   const { diagnostics, ...split } = splitResult(result, lom);
   // [FASE 5-FIKS]
-  const { components, notes: structureNotes } = checkStructure(split.components);
+  const endpoints = run.json?.endpoints || [];
+  const { components, notes } = routeNotes(split.components, endpoints);
   diagnostics.extraIssues = withoutJoints(diagnostics.extraIssues, lomItems);
-  const guessed = components.filter((c) => c._estimatedLength).length;
-  const blank = components.filter((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0)).length;
-  const legs = components.filter((c) => c._missingLeg).length;
-  diagnostics.drawingNotes = [...ends.notes, ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []), ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []), ...structureNotes,
-    ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
-    ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."])];
+  diagnostics.drawingNotes = notes;
+  diagnostics.endpoints = endpoints; // kontrollen gjøres på nytt når en lengde rettes i tabellen
   if (!diagnostics.lomIssues.length && !diagnostics.extraIssues.length && !diagnostics.continuityIssues.length) diagnostics.reconciliationStatus = "safe";
   if (truncated) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, "Svaret fra modellen ble kuttet. Komponenter kan mangle."];
   if (dims.unmatched) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `${dims.unmatched} rørlengder finnes ikke som måltall på tegningen. Se radene merket «Kontroller».`];

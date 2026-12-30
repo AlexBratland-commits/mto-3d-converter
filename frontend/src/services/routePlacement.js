@@ -164,6 +164,13 @@ export function checkEndpoints(components, endpoints) {
   return { checked: rest.length, notes, hints };
 }
 
+const NO_BRANCH = "Ingenting er tegnet på grenen til T-stykket", STACKED = "Står på samme punkt som en annen avgreining";
+const withoutStructureFlags = (c) => {
+  if (!c._reviewReasons?.some((r) => r.includes(NO_BRANCH) || r.includes(STACKED))) return c;
+  const reasons = c._reviewReasons.filter((r) => !r.includes(NO_BRANCH) && !r.includes(STACKED));
+  return { ...c, _reviewReasons: reasons, _needsReview: reasons.length > 0 };
+};
+
 /** [FASE 5-FIKS] Feil som koordinatene ikke avslører: T-stykker uten gren, og avgreininger på samme punkt. */
 export function checkStructure(components) {
   const byId = new Map(components.map((c) => [String(c.id), c]));
@@ -174,7 +181,7 @@ export function checkStructure(components) {
 
   const isBranched = (c) => (children.get(String(c.id)) || []).some((k) => /^BRANCH:/.test(String(k.connects_from)) || (getVector(k.direction) && dirOf(k) !== dirOf(c)));
   const open = components.filter((c) => c.component === "Tee" && !isBranched(c));
-  open.forEach((c) => { reasons.set(c, "Ingenting er tegnet på grenen til T-stykket"); hints.push(`Grenen ut fra ${name(c)} mangler. Følg den helt ut og les målet.`); });
+  open.forEach((c) => { reasons.set(c, NO_BRANCH); hints.push(`Grenen ut fra ${name(c)} mangler. Følg den helt ut og les målet.`); });
   if (open.length) notes.push(`${open.length} T-stykke${open.length === 1 ? "" : "r"} mangler gren i modellen.`);
 
   const points = components.filter((c) => ["Tee", "Weldlet"].includes(c.component) && Number.isFinite(c.start_x));
@@ -183,11 +190,65 @@ export function checkStructure(components) {
     if (["x", "y", "z"].some((k) => Math.abs(a[`start_${k}`] - b[`start_${k}`]) > 1)) return;
     if (a.component === "Weldlet" && b.component === "Weldlet" && dirOf(a) !== dirOf(b)) return;
     pairs++;
-    [a, b].forEach((c) => reasons.set(c, [reasons.get(c), "Står på samme punkt som en annen avgreining"].filter(Boolean).join(". ")));
+    [a, b].forEach((c) => reasons.set(c, [reasons.get(c), STACKED].filter(Boolean).join(". ")));
     hints.push(`Avgreiningene ${name(a)} og ${name(b)} står på samme punkt. Det finnes et eget mål langs røret fram til hver av dem.`);
   }));
   if (pairs) notes.push(`${pairs} ${pairs === 1 ? "sted" : "steder"} står to avgreininger oppå hverandre, så minst én er feil plassert.`);
   return { notes, hints, components: components.map((c) => (reasons.has(c) ? flag(c, reasons.get(c)) : c)) };
+}
+
+/** Alle meldinger om målene i en AI-lest rute, regnet ut fra delene slik de står nå. */
+export function routeNotes(all, endpoints) {
+  const { components, notes: structure } = checkStructure(all.map(withoutStructureFlags));
+  const ends = checkEndpoints(components, endpoints);
+  const count = (test) => components.filter(test).length;
+  const legs = count((c) => c._missingLeg), guessed = count((c) => c._estimatedLength);
+  const blank = count((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0));
+  return { components, notes: [
+    ...ends.notes,
+    ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []),
+    ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
+    ...structure,
+    ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
+    ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."]),
+  ] };
+}
+
+const MOVABLE = new Set(["Pipe", "Valve", "Reducer", "Nipple", ...THIN]);
+const AXES = ["x", "y", "z"];
+const shift = (c, by, keys) => ({ ...c, ...Object.fromEntries(keys.flatMap((k) => AXES.map((a, i) => [`${k}_${a}`, Math.round((Number(c[`${k}_${a}`]) + by[i]) * 1000) / 1000]))) });
+const move = (c, by) => {
+  const point = (p) => (Array.isArray(p) ? p.map((v, i) => v + by[i]) : p && Number.isFinite(p.x) ? { ...p, x: p.x + by[0], y: p.y + by[1], z: p.z + by[2] } : p);
+  return { ...shift(c, by, ["start", "end"]), ...(c.centre ? { centre: point(c.centre) } : {}), ...(c.branch_points ? { branch_points: c.branch_points.map(point) } : {}) };
+};
+
+/** [FASE 5-FIKS] Mennesket rettet en lengde i tabellen: enden av delen og alt etter den flyttes like mye. */
+export function applyLengthEdits(before, after) {
+  const old = new Map(before.map((c) => [String(c.id), c]));
+  let out = after;
+  after.forEach((row) => {
+    const was = old.get(String(row.id));
+    const from = Number(was?.length_mm) || 0, to = Number(String(row.length_mm ?? "").replace(",", "."));
+    if (!was || row.id === undefined || !MOVABLE.has(row.component) || !(to > 0) || to === from) return;
+    if (["start", "end"].some((k) => AXES.some((a) => Number(row[`${k}_${a}`]) !== Number(was[`${k}_${a}`])))) return;
+    const run = AXES.map((a) => was[`end_${a}`] - was[`start_${a}`]), size = Math.hypot(...run);
+    const vec = size > 0 ? run.map((v) => v / size) : getVector(row.direction);
+    if (!vec) return;
+    const by = vec.map((v) => v * (to - from));
+    const byId = new Map(out.map((c) => [String(c.id), c]));
+    const later = new Set([String(row.id)]);
+    for (let grown = true; grown;) {
+      grown = false;
+      out.forEach((c) => { const id = String(c.id); if (!later.has(id) && later.has(String(resolveParent(c.connects_from, byId) ?? ""))) { later.add(id); grown = true; } });
+    }
+    out = out.map((c) => {
+      if (String(c.id) !== String(row.id)) return later.has(String(c.id)) ? move(c, by) : c;
+      const reasons = (c._reviewReasons || []).filter((r) => !/lengde|mål/i.test(r));
+      const { _estimatedLength: _e, _missingLeg: _m, _needsLengthReview: _n, _suspiciousLength: _s, _missingLength: _g, ...rest } = shift(c, by, ["end"]);
+      return { ...rest, length_mm: to, dimension_text: null, _lengthSource: "manual", _reviewReasons: reasons, _needsReview: reasons.length > 0 };
+    });
+  });
+  return out;
 }
 
 /** Klemme og nav tegnes med flenssymbol. De er i materiallisten, bare under et annet navn. */
