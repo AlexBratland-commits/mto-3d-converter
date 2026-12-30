@@ -45,6 +45,8 @@ For Valve, Flange og Reducer:
 - Support: Går et eget mål fra starten av røret til støtten, legg det i "offset_mm" på støtten. Røret beholder hele sitt eget mål. Ikke del røret og ikke regn ut resten. Ellers null.
 - Er støtten målt fra forrige støtte og ikke fra rørets start, sett "offset_from" til id-en til den støtten. ALDRI legg sammen selv.
 - SKRÅTT RØR: Går røret på skrå (mellom 45°-bend, eller med et skravert felt ved siden av), les tallene på sidene av det skraverte feltet og legg dem i "skew" med hver sin retning (N, S, E, W, UP, DOWN). Tallet langs selve røret legges i "dimension_text" og "length_mm". Bruk nordpilen: følg siden av feltet parallelt med nord-, øst- eller høydeaksen.
+- Et bend er 45° eller 90°. Før du svarer: sjekk at retningen inn i og ut av hvert bend, også ved skrå rør, gir nettopp det.
+- MÅL VED HJØRNE: Et lite mål ved et bend hører til røret det ligger langs. Ligger det langs røret ETTER hjørnet, er det en Pipe etter bendet, med den nye retningen.
 - MÅL PÅ REKKE: Står flere mål etter hverandre langs samme strekk (f.eks. 110, 13500 og 940, eller 160, 3 og 4700), er hvert mål en egen Pipe i rekkefølge. Hopp ALDRI over de små (som 3, 70, 110 og 160). Lange mål over 10000 er også vanlige.
 - Står det "FALL 1:100" e.l. langs et rør: "fall": "1:100", og "fall_direction": "with" hvis det faller i rørets "direction", ellers "against". Ellers null.
 - Olet og Tee: "length_mm" er alltid null. Målet til grenpunktet hører til røret.

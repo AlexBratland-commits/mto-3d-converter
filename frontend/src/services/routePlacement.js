@@ -139,6 +139,11 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
     byId.set(id, { ...flag(c, `Lengden er ikke lest fra tegningen. Modellen bruker standardmålet ${size} mm`), _estimatedLength: true });
   });
 
+  // [FASE 5-FIKS] En støtte rett på et rør uten eget mål havner på enden av røret. Det er ikke lest.
+  items.forEach((s) => {
+    if (s.component === "Support" && !(Number(s.offset_mm) > 0) && Number(byId.get(parentOf(s))?.length_mm) > 0 && byId.get(parentOf(s)).component === "Pipe") byId.set(String(s.id), { ...flag(byId.get(String(s.id)), "Målet fram til støtten er ikke lest, så plasseringen er usikker"), _unplaced: true });
+  });
+
   // Er bendet målt inn mot hjørnet, er det også et stykke ut av det. Uten rør imellom er det ikke lest.
   byId.forEach((c, id) => {
     const bend = byId.get(parentOf(c)), before = bend?.component === "Bend" ? byId.get(parentOf(bend)) : null;
@@ -171,14 +176,18 @@ export function staleNotes(notes = []) {
   return left.length === notes.length ? notes : ["Modellen er rettet, men kontrollen mot koordinatene er fra før rettingen. Bygg 3D på nytt for å få den oppdatert.", ...left];
 }
 
-/** Hvor på ruten ligger feilen? Alt fram til siste felles del med en ende som stemmer, er bekreftet. */
-function locate(components, failing, good, ref) {
+/** Delene fra starten av ruten og fram til c. */
+function pathFinder(components) {
   const byId = new Map(components.map((c) => [String(c.id), c]));
-  const path = (c) => {
+  return (c) => {
     const out = [];
     for (let x = c; x && !out.includes(x); x = byId.get(String(resolveParent(x.connects_from, byId) ?? ""))) out.unshift(x);
     return out;
   };
+}
+
+/** Hvor på ruten ligger feilen? Alt fram til siste felles del med en ende som stemmer, er bekreftet. */
+function locate(path, failing, good, ref) {
   const route = path(failing);
   if (!route.includes(ref)) return "";
   const known = Math.max(-1, ...good.map((g) => { const p = new Set(path(g)); return route.findLastIndex((c) => p.has(c)); }));
@@ -195,36 +204,51 @@ export function checkEndpoints(components, endpoints) {
     if (!c || !Number.isFinite(c.start_x) || !real.some((v) => Number.isFinite(v))) return [];
     const s = e.at === "start" ? "start" : "end";
     const vec = getVector(c.direction) || [0, 0, 0], inner = s === "end" ? c._innerFlange_mm || 0 : 0;
-    return [{ c, real, model: [c[`${s}_x`], c[`${s}_y`], c[`${s}_z`]].map((v, i) => v + vec[i] * inner) }];
+    return [{ c, s, real, model: [c[`${s}_x`], c[`${s}_y`], c[`${s}_z`]].map((v, i) => v + vec[i] * inner) }];
   });
   // Bare høyden kan være oppgitt, f.eks. ved et bend. Utgangspunktet må ha alle tre.
   const full = (k) => k.real.every((v) => Number.isFinite(v));
   const ref = known.find(full), rest = ref ? known.filter((k) => k !== ref) : [];
   const hints = [];
+  const path = pathFinder(components);
+  const offset = ({ real, model }) => real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
   const checks = rest.map((k) => {
-    const { c, real, model } = k;
-    const off = real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
-    const wrong = off.map((v, i) => [v, [["øst", "vest"], ["nord", "sør"], ["opp", "ned"]][i]]).filter(([v]) => Math.abs(v) > TOLERANCE_MM);
-    return { c, wrong, full: full(k) };
+    // [FASE 5-FIKS] Regnes fra forrige punkt på ruten, så samme feil ikke meldes på nytt for hvert punkt etter den.
+    const route = path(k.c), off = offset(k);
+    const place = (p) => route.indexOf(p.c) * 2 + (p.s === "end" ? 1 : 0);
+    const wrong = off.flatMap((v, i) => {
+      if (!(Math.abs(v) > TOLERANCE_MM)) return [];
+      const before = known.filter((p) => p !== k && route.includes(p.c) && place(p) < place(k) && Number.isFinite(p.real[i])).sort((a, b) => place(b) - place(a))[0];
+      const by = v - (before ? offset(before)[i] : 0);
+      if (Math.abs(by) <= TOLERANCE_MM) return [];
+      const read = route.slice(before ? route.indexOf(before.c) + (before.s === "end" ? 1 : 0) : 0, route.indexOf(k.c) + (k.s === "end" ? 1 : 0))
+        .filter((c) => Number(c.length_mm) > 0 && Math.abs([c.end_x - c.start_x, c.end_y - c.start_y, c.end_z - c.start_z][i]) > 1).map((c) => Math.round(c.length_mm));
+      return [[by, [["øst", "vest"], ["nord", "sør"], ["opp", "ned"]][i], read]];
+    });
+    return { c: k.c, wrong, ok: full(k) && off.every((v) => Math.abs(v) <= TOLERANCE_MM) };
   });
-  const good = [ref?.c, ...checks.filter((x) => !x.wrong.length && x.full).map((x) => x.c)];
+  const good = [ref?.c, ...checks.filter((x) => x.ok).map((x) => x.c)];
+  const readList = (wrong) => wrong.filter(([, , r]) => r.length).map(([, n, r]) => `${n.join("–")} ${r.slice(-8).join(", ")}`).join("; ");
   const notes = checks.flatMap(({ c, wrong }) => {
-    const where = wrong.length ? locate(components, c, good, ref.c) : "";
-    if (wrong.length) hints.push(`Enden ved del ${c.id} (${c.component} ${c.size_dn_nps}) stemmer ikke med koordinatene i retning ${wrong.map(([, n]) => n.join("–")).join(" og ")}. ${where ? `Feilen ligger trolig ${where}, for endene før det stemmer. ` : ""}Se på alle mål i den retningen fram til enden.`);
-    return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.${where ? ` Se på målene ${where}.` : ""}`] : [];
+    const where = wrong.length ? locate(path, c, good, ref.c) : "", lengths = readList(wrong);
+    if (wrong.length) hints.push(`Enden ved del ${c.id} (${c.component} ${c.size_dn_nps}) stemmer ikke med koordinatene i retning ${wrong.map(([, n]) => n.join("–")).join(" og ")}. ${where ? `Feilen ligger trolig ${where}, for endene før det stemmer. ` : ""}Se på alle mål i den retningen fram til enden.${lengths ? ` Lest på strekket: ${lengths}. Er det flere tall langs det samme røret, også små, eller står et av dem på feil side av et hjørne?` : ""}`);
+    return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.${where ? ` Se på målene ${where}.` : ""}${lengths ? ` Lest på strekket: ${lengths}.` : ""}`] : [];
   });
   return { checked: rest.length, notes, hints };
 }
 
-const NO_BRANCH = "Ingenting er tegnet på grenen til T-stykket", STACKED = "Står på samme punkt som en annen avgreining";
+const AXES = ["x", "y", "z"];
+const NO_BRANCH = "Ingenting er tegnet på grenen til T-stykket", STACKED = "Står på samme punkt som en annen avgreining", ANGLE = "Retningen inn og ut gir";
+const STRUCTURE = [NO_BRANCH, STACKED, ANGLE];
 const withoutStructureFlags = (c) => {
-  if (!c._reviewReasons?.some((r) => r.includes(NO_BRANCH) || r.includes(STACKED))) return c;
-  const reasons = c._reviewReasons.filter((r) => !r.includes(NO_BRANCH) && !r.includes(STACKED));
+  const own = (r) => STRUCTURE.some((s) => r.includes(s));
+  if (!c._reviewReasons?.some(own)) return c;
+  const reasons = c._reviewReasons.filter((r) => !own(r));
   return { ...c, _reviewReasons: reasons, _needsReview: reasons.length > 0 };
 };
 
 /** [FASE 5-FIKS] Feil som koordinatene ikke avslører: T-stykker uten gren, og avgreininger på samme punkt. */
-export function checkStructure(components) {
+export function checkStructure(components, rows = []) {
   const byId = new Map(components.map((c) => [String(c.id), c]));
   const children = new Map();
   components.forEach((c) => { const p = String(resolveParent(c.connects_from, byId) ?? ""); children.set(p, [...(children.get(p) || []), c]); });
@@ -246,28 +270,52 @@ export function checkStructure(components) {
     hints.push(`Avgreiningene ${name(a)} og ${name(b)} står på samme punkt. Det finnes et eget mål langs røret fram til hver av dem.`);
   }));
   if (pairs) notes.push(`${pairs} ${pairs === 1 ? "sted" : "steder"} står to avgreininger oppå hverandre, så minst én er feil plassert.`);
+
+  // [FASE 5-FIKS] Et bend er 45 eller 90 grader. Gir retningene noe annet, er en av dem lest feil.
+  const run = (c) => { const v = AXES.map((a) => c[`end_${a}`] - c[`start_${a}`]), n = Math.hypot(...v); return n > 1 ? v.map((x) => x / n) : null; };
+  const passes = (c) => ["Support", "DeckPenetration", "Flange", "Weldlet", "Instrument"].includes(c.component);
+  const into = (c) => { for (let x = byId.get(String(resolveParent(c.connects_from, byId) ?? "")), n = 0; x && n < components.length; x = byId.get(String(resolveParent(x.connects_from, byId) ?? "")), n++) { const v = run(x); if (v) return v; if (!passes(x)) return null; } return null; };
+  const outOf = (c, n = 0) => { for (const k of children.get(String(c.id)) || []) { const v = run(k) || (passes(k) && n < components.length ? outOf(k, n + 1) : null); if (v) return v; } return null; };
+  const angles = components.filter((c) => c.component === "Bend").map((c) => {
+    const a = into(c), b = outOf(c);
+    return { c, deg: a && b ? Math.round((Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * 180) / Math.PI) : null };
+  });
+  const near = (deg, to) => deg !== null && Math.abs(deg - to) <= 5;
+  const odd = angles.filter(({ deg }) => deg !== null && !near(deg, 45) && !near(deg, 90));
+  odd.forEach(({ c, deg }) => {
+    reasons.set(c, [reasons.get(c), `${ANGLE} ${deg}°, men et bend er 45° eller 90°`].filter(Boolean).join(". "));
+    hints.push(`Ved ${name(c)} gir retningene ${deg}°. Et bend er 45° eller 90°. Er røret før eller etter skrått, sjekk "skew" mot nordpilen: hvilke to retninger har sidene av det skraverte feltet?`);
+  });
+  if (odd.length) notes.push(`${odd.length} bend har en retning som ikke er mulig. Se radene merket i tabellen.`);
+  const listed = rows.filter((r) => /\bELB(?:OW)?\.?\s*45|\b45\s*(?:°|DEG)/i.test(r.description || "")).reduce((n, r) => n + (Number(r.quantity) || 0), 0);
+  const drawn = angles.filter(({ deg }) => near(deg, 45)).length;
+  if (listed && !odd.length && angles.every(({ deg }) => deg !== null) && drawn !== listed) {
+    notes.push(`Modellen har ${drawn} bend på 45°, men materiallisten har ${listed}.`);
+    hints.push(`Materiallisten har ${listed} bend på 45°, men retningene dine gir ${drawn}. Sjekk "skew" på de skrå rørene.`);
+  }
   return { notes, hints, components: components.map((c) => (reasons.has(c) ? flag(c, reasons.get(c)) : c)) };
 }
 
 /** Alle meldinger om målene i en AI-lest rute, regnet ut fra delene slik de står nå. */
-export function routeNotes(all, endpoints) {
-  const { components, notes: structure } = checkStructure(all.map(withoutStructureFlags));
+export function routeNotes(all, endpoints, rows = []) {
+  const { components, notes: structure } = checkStructure(all.map(withoutStructureFlags), rows);
   const ends = checkEndpoints(components, endpoints);
   const count = (test) => components.filter(test).length;
   const legs = count((c) => c._missingLeg), guessed = count((c) => c._estimatedLength);
+  const loose = count((c) => c._unplaced);
   const blank = count((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0));
   return { components, notes: [
     ...ends.notes,
     ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []),
     ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
     ...structure,
+    ...(loose ? [`${loose} ${loose === 1 ? "støtte mangler" : "støtter mangler"} mål, så plasseringen er usikker. Rørene påvirkes ikke.`] : []),
     ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
     ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."]),
   ] };
 }
 
 const MOVABLE = new Set(["Pipe", "Valve", "Reducer", "Nipple", ...THIN]);
-const AXES = ["x", "y", "z"];
 const shift = (c, by, keys) => ({ ...c, ...Object.fromEntries(keys.flatMap((k) => AXES.map((a, i) => [`${k}_${a}`, Math.round((Number(c[`${k}_${a}`]) + by[i]) * 1000) / 1000]))) });
 const move = (c, by) => {
   const point = (p) => (Array.isArray(p) ? p.map((v, i) => v + by[i]) : p && Number.isFinite(p.x) ? { ...p, x: p.x + by[0], y: p.y + by[1], z: p.z + by[2] } : p);

@@ -7,7 +7,7 @@ import { insulationSummary } from "./services/insulation";
 import { modelledItems } from "./services/analysis";
 import { parsePrimaryDN } from "./services/parseUtils";
 import { applyLengthEdits, routeNotes, staleNotes } from "./services/routePlacement";
-import { clearActiveProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
+import { clearActiveProject, createProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
 import DrawingUploader from "./components/DrawingUploader";
 import LOMTabellUploader from "./components/LOMTabellUploader";
 import EditableTable from "./components/EditableTable";
@@ -102,7 +102,7 @@ export default function App() {
       if (moved !== rows) setDiagnostics((d) => ({ ...d, drawingNotes: staleNotes(d.drawingNotes) }));
       return;
     }
-    const { components: checked, notes } = routeNotes(moved, diagnostics.endpoints);
+    const { components: checked, notes } = routeNotes(moved, diagnostics.endpoints, resultLom);
     setComponents(checked);
     setDiagnostics((d) => ({ ...d, drawingNotes: notes }));
   };
@@ -140,6 +140,17 @@ export default function App() {
     setSettings({ ...defaultSettings(), ...Object.fromEntries(Object.entries(proj?.settings || {}).filter(([k, v]) => k in SETTING_STORAGE && v !== undefined)) });
     setAsmeOn(proj?.settings?.asmeOn ?? true);
     setShowDimensions(proj?.settings?.showDimensions ?? false);
+  };
+
+  // [FASE 5-FIKS] Lagre det som er lest, uten å måtte finne prosjektmenyen først.
+  const saveAsProject = () => {
+    if (getActiveProjectId()) { notify("Prosjektet lagres automatisk."); return; }
+    const suggestion = pages[0]?.fileName?.replace(/\.[^.]+$/, "") || "Nytt prosjekt";
+    const name = window.prompt("Hva skal prosjektet hete?", suggestion);
+    if (name === null) return;
+    const proj = createProject(name.trim() || suggestion);
+    window.dispatchEvent(new Event("mto3d-projects-changed"));
+    handleProjectChange(proj, { created: true });
   };
 
   // [FASE 5-FIKS] «Ny»: blankt ark. Aktivt prosjekt lukkes først, ellers lagres tomt ark over det.
@@ -232,14 +243,16 @@ export default function App() {
       <main>
         <header className="page-head">
           <div><h1>{current.title}</h1><p>{current.lead}</p></div>
+          {unsaved && !getActiveProjectId() && view !== "mto" && view !== "model" && <div className="actions"><button type="button" className="btn" onClick={saveAsProject}>Lagre</button></div>}
           {view === "mto" && (
             <div className="actions">
+              {unsaved && !getActiveProjectId() && <button type="button" className="btn" onClick={saveAsProject}>Lagre</button>}
               <LOMTabellUploader apiKey={apiKey} settings={settings} onNeedKey={openKey} onRows={setLomRows} notify={notify} />
               {lomRows.length > 0 && <button type="button" className="btn" onClick={() => saveFile(csv(lomRows.map(mtoRow)), "MTO.csv", "text/csv")}>CSV</button>}
               {lomRows.length > 0 && <button type="button" className="btn btn-primary" onClick={() => exportXlsx(units)}>Last ned Excel</button>}
             </div>
           )}
-          {view === "model" && components && <div className="actions"><button type="button" className="btn btn-primary" onClick={exportStep}>Last ned STEP til Inventor</button></div>}
+          {view === "model" && components && <div className="actions">{!getActiveProjectId() && <button type="button" className="btn" onClick={saveAsProject}>Lagre</button>}<button type="button" className="btn btn-primary" onClick={exportStep}>Last ned STEP til Inventor</button></div>}
         </header>
 
         {/* Holdes montert, slik at valgte sider og pågående lesing overlever et fanebytte. */}
@@ -285,7 +298,7 @@ export default function App() {
               <ResultsPanel components={components} lomItems={scoredLom} continuityIssues={diagnostics.continuityIssues} topologyWarnings={diagnostics.topologyWarnings}
                 asmeOn={asmeOn} onToggleAsme={() => setAsmeOn((p) => !p)} showDimensions={showDimensions} onToggleDimensions={() => setShowDimensions((p) => !p)}
                 onResetView={() => setViewerKey((k) => k + 1)} onSaveScreenshot={screenshot}
-                onSaveProject={() => notify(getActiveProjectId() ? "Prosjektet lagres automatisk." : "Opprett et prosjekt øverst til venstre for å lagre.", getActiveProjectId() ? "ok" : "warn")}
+                onSaveProject={saveAsProject}
                 onExportJSON={() => saveFile(JSON.stringify(components, null, 2), "MTO_Export.json", "application/json")}
                 onExportCSV={() => saveFile(csv(components.map(({ centre: _c, branch_points: _b, ...c }) => c)), "MTO_Export.csv", "text/csv")} onExportSTEP={exportStep} onExportZIP={exportZip} />
             </div>

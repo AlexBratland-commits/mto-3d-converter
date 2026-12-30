@@ -182,7 +182,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg);
-    const structure = checkStructure(result.components);
+    const structure = checkStructure(result.components, lom);
     return { ...answer, observed, dims, base, result, ends, structure, guessed, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
   };
   let run = build(await ask(prompt, "MTO 3D - Rute"));
@@ -196,7 +196,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     if (run.truncated || !(run.ends.notes.length || run.structure.hints.length || (round === 1 ? run.guessed : pipesMissing(run)).length)) break;
     onProgress("Noe stemmer ikke. AI ser på de stedene en gang til");
     try {
-      const findings = [...run.ends.hints, ...run.structure.hints, ...run.guessed.map((c) => (c._missingLeg ? `Målet fra hjørnet av bendet fram til del ${c.id} (${c.component} ${c.size_dn_nps}) mangler. Er det på tegningen, er det et eget rør etter bendet.` : `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`)), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
+      const findings = [...run.ends.hints, ...run.structure.hints, ...run.guessed.map((c) => (c._missingLeg ? `Målet fra hjørnet av bendet fram til del ${c.id} (${c.component} ${c.size_dn_nps}) mangler. Er det på tegningen, er det et eget rør etter bendet.` : `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`)), ...(run.result.components.some((c) => c._unplaced) ? [`Støttene ${run.result.components.filter((c) => c._unplaced).map((c) => `del ${c.id}`).join(", ")} mangler "offset_mm". Les målet fram til hver støtte, og bruk "offset_from" når det går fra forrige støtte.`] : []), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
       const next = build(await ask(prompt + getReviewPrompt(run.observed, findings), "MTO 3D - Kontroll"));
       if (!next || !isBetterRun(run, next)) break;
       run = next;
@@ -234,7 +234,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const { diagnostics, ...split } = splitResult(result, lom);
   // [FASE 5-FIKS]
   const endpoints = run.json?.endpoints || [];
-  const { components, notes } = routeNotes(split.components, endpoints);
+  const { components, notes } = routeNotes(split.components, endpoints, lom);
   diagnostics.extraIssues = withoutJoints(diagnostics.extraIssues, lomItems);
   diagnostics.drawingNotes = notes;
   diagnostics.endpoints = endpoints; // kontrollen gjøres på nytt når en lengde rettes i tabellen

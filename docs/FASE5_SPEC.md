@@ -188,3 +188,14 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Rør med null eller negativ lengde i listen flagges.
 - Rettes en lengde i en modell uten lagrede koordinater, sier meldingen at modellen må bygges på nytt, i stedet for å bli stående.
 - PASS: 13 500 mm beholdes, skrå rør havner riktig og gir gyldig STEP, bare-EL avslører feil høyde, 399 rader uendret.
+
+## 5x Finn stedet feilen ligger, bendvinkler og lagreknapp
+- Hvert kontrollpunkt regnes fra forrige kontrollpunkt på samme rute, akse for akse. Samme feil meldes bare én gang, med
+  målene som er lest på strekket. Stemmer et punkt igjen mot utgangspunktet, meldes det ikke.
+- Retningen inn i og ut av et bend må gi 45 eller 90 grader (± 5). Ellers flagges bendet. Er antall 45°-bend i modellen et
+  annet enn i materiallisten («ELB 45»), meldes det.
+- Støtte som henger på et rør uten eget mål, flagges: plasseringen er ukjent.
+- Funnene sendes til AI i ny gjennomgang. Koden retter ingen mål og ingen retninger selv.
+- «Lagre»-knapp øverst på alle sider når noe er lest og ikke lagret. Oppretter prosjekt med navnet brukeren skriver.
+- PASS: én feil gir én melding, riktig modell gir ingen nye meldinger, umulig bend oppdages, knappen lagrer og listen er der
+  etter ny lasting av siden.
