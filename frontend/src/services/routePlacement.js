@@ -9,10 +9,51 @@ const dirOf = (c) => String(c.direction || "").trim().toUpperCase();
 const isRead = (c) => c._lengthSource === "AI_vision" && Number(c.length_mm) > 0;
 const flag = (c, reason) => ({ ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
 
+/** Fall «1:100» som høydeendring per mm. Bare vannrette deler har fall. */
+function slopeOf(c) {
+  const m = String(c.fall ?? "").match(/^\s*1\s*:\s*(\d+(?:[.,]\d+)?)\s*$/);
+  const ratio = m ? Number(m[1].replace(",", ".")) : 0;
+  return ratio >= 5 ? (c.fall_direction === "against" ? 1 : -1) / ratio : 0;
+}
+
+/** Støttens eget mål deler røret, og bendets eget mål blir et rørstykke foran hjørnet. Totalmålene er uendret. */
+export function expandMeasures(items) {
+  const out = items.map((c) => ({ ...c }));
+  const find = (ref) => { const id = String(ref ?? "").replace("BRANCH:", ""); return out.find((c) => String(c.id) === id); };
+  const ids = new Set(out.map((c) => String(c.id)));
+  const newId = (base) => { let id = base; while (ids.has(id)) id += "'"; ids.add(id); return id; };
+  const pipeBefore = (c) => { let p = find(c.connects_from); for (let n = 0; p && ["Support", "Flange"].includes(p.component) && n < out.length; n++) p = find(p.connects_from); return p?.component === "Pipe" ? p : null; };
+
+  items.filter((c) => c.component === "Support" && Number(c.offset_mm) > 0).sort((a, b) => b.offset_mm - a.offset_mm).forEach(({ id }) => {
+    const s = out.find((c) => c.id === id), pipe = pipeBefore(s), at = Number(s.offset_mm);
+    if (!pipe || !(Number(pipe.length_mm) > at)) return;
+    const rest = { ...pipe, id: newId(`${pipe.id}b`), connects_from: s.id, length_mm: Number(pipe.length_mm) - at, dimension_text: null, _splitFrom_mm: pipe.length_mm };
+    // Alt som hang på enden av røret eller støtten, henger nå på siste rørstykke.
+    out.forEach((c) => { if (c !== s && c !== pipe && [String(pipe.id), String(s.id)].includes(String(c.connects_from))) c.connects_from = rest.id; });
+    pipe.length_mm = at;
+    s.connects_from = pipe.id;
+    out.splice(out.indexOf(s) + 1, 0, rest);
+  });
+
+  items.filter((c) => c.component === "Bend" && Number(c.length_mm) > 0).forEach(({ id }) => {
+    const b = out.find((c) => c.id === id), len = Number(b.length_mm), turn = parseBendParts(b.direction);
+    b.length_mm = null;
+    b._lengthSource = "bend_zero_length";
+    if (!turn || Number(b.dimension_text) !== len || !find(b.connects_from)) return;
+    const before = pipeBefore(b);
+    const leg = { id: newId(`${b.id}a`), connects_from: b.connects_from, component: "Pipe", size_dn_nps: b.size_dn_nps, direction: turn[0], length_mm: len, dimension_text: b.dimension_text, _lengthSource: "AI_vision", ...(before ? { fall: before.fall, fall_direction: before.fall_direction } : {}) };
+    b.connects_from = leg.id;
+    b.dimension_text = null;
+    out.splice(out.indexOf(b), 0, leg);
+  });
+  return out;
+}
+
 /** Gir hver del start- og sluttpunkt. Kan ruten ikke følges, returneres delene urørt. */
-export function placeRoute(items, origin = { x: 0, y: 0, z: 0 }) {
+export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
+  const items = expandMeasures(observed);
   const byId = new Map(items.map((c) => [String(c.id), { ...c }]));
-  if (byId.size !== items.length) return items;
+  if (byId.size !== items.length) return observed;
   const parentOf = (c) => { const p = String(resolveParent(c.connects_from, byId) ?? ""); return byId.has(p) ? p : null; };
   const children = new Map(items.map((c) => [String(c.id), []]));
   items.forEach((c) => { const p = parentOf(c); if (p) children.get(p).push(String(c.id)); });
@@ -64,13 +105,14 @@ export function placeRoute(items, origin = { x: 0, y: 0, z: 0 }) {
       if (placed.has(id)) continue;
       const c = byId.get(id);
       const turn = c.component === "Bend" ? parseBendParts(c.direction) : null;
-      const vec = getVector(c.direction) || getVector(dir) || [0, 0, 0];
+      let vec = getVector(c.direction) || getVector(dir) || [0, 0, 0];
+      if (!vec[2]) vec = [vec[0], vec[1], slopeOf(c)];
       const end = at.map((v, i) => Math.round((v + vec[i] * advance.get(id)) * 1000) / 1000);
       placed.set(id, { ...c, start_x: at[0], start_y: at[1], start_z: at[2], end_x: end[0], end_y: end[1], end_z: end[2] });
       children.get(id).forEach((k) => queue.push({ id: k, at: end, dir: turn ? turn[1] : c.direction || dir }));
     }
   });
-  return placed.size === items.length ? items.map((c) => placed.get(String(c.id))) : items;
+  return placed.size === items.length ? items.map((c) => placed.get(String(c.id))) : observed;
 }
 
 /** Koordinatene på tegningen er en uavhengig kontroll av alle målene. Avvik varsles, ingenting flyttes. */
@@ -88,7 +130,7 @@ export function checkEndpoints(components, endpoints) {
   const notes = rest.flatMap(({ c, real, model }) => {
     const off = real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
     const wrong = off.map((v, i) => [v, [["øst", "vest"], ["nord", "sør"], ["opp", "ned"]][i]]).filter(([v]) => Math.abs(v) > TOLERANCE_MM);
-    return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål mangler eller er lest feil.`] : [];
+    return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.`] : [];
   });
   return { checked: rest.length, notes };
 }

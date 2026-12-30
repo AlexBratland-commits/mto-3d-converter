@@ -65,7 +65,7 @@ function normalizeRow(r) {
 }
 
 async function readOnce(options, images) {
-  const { json, truncated } = await callVision({ ...options, prompt: getMtoReadPrompt(options.customStandards), images, title: "MTO 3D - MTO" });
+  const { json, truncated } = await callVision({ ...options, prompt: getMtoReadPrompt(options.customStandards), images, effort: "low", title: "MTO 3D - MTO" });
   const items = extractList(json).filter((r) => r && typeof r === "object");
   if (!items.length) throw new Error(truncated ? "Svaret fra modellen ble kuttet før tabellen var ferdig." : "Modellen fant ingen MTO-rader.");
   return { rows: checkRows(sanitizeMTOData(items).map(normalizeRow)), process: json && !Array.isArray(json) ? json.process || null : null, truncated };

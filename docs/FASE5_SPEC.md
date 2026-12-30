@@ -107,3 +107,14 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Isolasjon slås opp på type og størrelse når delen mangler tag. Ulik eller ukjent tykkelse gir null, aldri linjens.
 - PASS (oppdiktet rute): 700 + 400 + ventil 900 ender på 2000, gren på 700, flens inni målet, utelatt mål på 150
   oppdages av koordinatene, ventil med ukjent tykkelse vises uten isolasjon, 11 ISOGEN-ark uendret.
+
+## 5p Bendmål, støtteplass, fall og kundens isolasjonsmerknad
+- Et eget mål fra sveis til hjørne står på bendet. Koden lager et rørstykke av det foran hjørnet. Selve bendet tar
+  fortsatt ingen lengde. Bare avskrevne måltall brukes.
+- Støtte med eget mål fra starten av røret (`offset_mm`) deler røret i to. Totalmålet er uendret.
+- `fall` («1:100») gjelder rørets egen retning. Koden regner høyden. Loddrette rør påvirkes ikke.
+- «Class insul. X+HT» leses som klasse med varmekabel. Tykkelse gjettes ikke ut fra klassenavnet.
+- Er det én ventiltag og én ventil uten tag på samme ark, er det samme enhet, med merknad om hvorfor.
+- Lesing av materialliste bruker lav tenketid på nyere modeller (det er slik de er målt). Avviser modellen valget,
+  prøves det uten.
+- PASS (oppdiktet): 2010 med støtte på 1500 og bendmål 90 gir hjørne på 2100, støtte på 1500, 21 mm fall.

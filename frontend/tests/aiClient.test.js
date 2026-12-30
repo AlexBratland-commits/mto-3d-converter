@@ -31,3 +31,11 @@ test("Fase 5n: etterlysning, kobling og bolter", () => {
   assert.deepEqual(modelledItems([{ component: "Kobling" }, { component: "Hub" }, { component: "Valve" }]).length, 1);
   assert.equal(checkRows([{ item_no: "9", quantity: 8, component: "STUD BOLT", size_dn_nps: "120", description: "120 STUD BOLT" }])[0].size_dn_nps, "");
 });
+
+test("Fase 5p: lav tenketid bare til kjente modeller, og avvist valg prøves uten", async () => {
+  const sent = [];
+  const fake = async (_u, o) => { const b = JSON.parse(o.body); sent.push(b.reasoning?.effort ?? null); return b.reasoning ? Response.json({ error: { message: "nei" } }, { status: 400 }) : Response.json({ choices: [{ message: { content: "[]" } }] }); };
+  await withFetch(fake, () => callVision({ ...options, model: "google/gemini-4-neon", effort: "low" }));
+  await withFetch(fake, () => callVision({ ...options, model: "annen/modell", effort: "low" }));
+  assert.deepEqual(sent, ["low", null, null]);
+});

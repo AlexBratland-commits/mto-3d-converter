@@ -19,6 +19,9 @@ Hvis ingen data: {"components": []}
   "direction": "N|S|E|W|UP|DOWN|E-to-N|N-to-UP",
   "length_mm": <tall eller null>,
   "dimension_text": "<eksakt tall du leste fra dimensjonslinjen, f.eks '707' eller null>",
+  "offset_mm": <bare Support, ellers null>,
+  "fall": <"1:100" eller null>,
+  "fall_direction": "with|against|null",
   "confidence": 0.0-1.0,
   "source": "dimension_line|MTO_table|symbol"
 }
@@ -34,6 +37,9 @@ For HVER Pipe:
 For Valve, Flange og Reducer:
 - Har delen egen dimensjonslinje, les den på samme måte og fyll ut "dimension_text" og "length_mm". Ellers null.
 - Går et mål fra hjørnet av en bend til en flens uten rør imellom, hører målet til flensen.
+- Er det siste stykket inn mot hjørnet av en bend målt for seg (fra sveis til hjørne), legg det tallet på bendet: "dimension_text" og "length_mm". Ikke legg det til i røret.
+- Support: Går et eget mål fra starten av røret til støtten, legg det i "offset_mm" på støtten. Røret beholder hele sitt eget mål. Ikke del røret og ikke regn ut resten. Ellers null.
+- Står det "FALL 1:100" e.l. langs et rør: "fall": "1:100", og "fall_direction": "with" hvis det faller i rørets "direction", ellers "against". Ellers null.
 - Olet og Tee: "length_mm" er alltid null. Målet til grenpunktet hører til røret.
 
 ═══ KOORDINATER ═══

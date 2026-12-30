@@ -7,7 +7,7 @@ import { safeParseJSON } from "./parseUtils.js";
 const URL_CHAT = "https://openrouter.ai/api/v1/chat/completions";
 const URL_MODELS = "https://openrouter.ai/api/v1/models";
 
-export async function callVision({ apiKey, model, system, prompt, images, maxTokens = 8192, timeoutMs = 120000, title = "MTO 3D", retry = true }, retried = !retry) {
+export async function callVision({ apiKey, model, system, prompt, images, maxTokens = 8192, timeoutMs = 120000, title = "MTO 3D", retry = true, effort = null }, retried = !retry) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const content = [{ type: "text", text: prompt }];
@@ -20,6 +20,8 @@ export async function callVision({ apiKey, model, system, prompt, images, maxTok
     messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content }],
     max_tokens: maxTokens, temperature: 0.05,
   };
+  // [FASE 5-FIKS] Avskrift av tabeller trenger lite tenketid. Sendes bare til modeller som er målt slik.
+  if (effort && /gemini-(3|4|helium)|gpt-6/.test(model)) body.reasoning = { effort };
   // Bildegenereringsmodellen avviser json-modus på OpenRouter.
   if (!model.includes("flash-image")) body.response_format = { type: "json_object" };
 
@@ -37,6 +39,7 @@ export async function callVision({ apiKey, model, system, prompt, images, maxTok
   } finally {
     clearTimeout(timer);
   }
+  if (res.status === 400 && body.reasoning) return callVision({ apiKey, model, system, prompt, images, maxTokens, timeoutMs, title, retry }, retried);
   if (!res.ok) throw new Error(data?.error?.message || `OpenRouter svarte ${res.status}`);
 
   const choice = data?.choices?.[0];

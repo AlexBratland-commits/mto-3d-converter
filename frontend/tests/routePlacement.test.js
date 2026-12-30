@@ -65,3 +65,20 @@ test("Fase 5o: kobling og nav forklarer flenssymbolene, og ukjent isolasjon arve
   const [valve, pipe] = withInsulation([{ component: "Valve", size_dn_nps: "DN200" }, { component: "Pipe", size_dn_nps: "DN200" }], list, page);
   assert.deepEqual([valve.insulation_thickness_mm, pipe.insulation_thickness_mm], [null, 40]);
 });
+
+test("Fase 5p: bendmål, støtte på eget mål og fall", () => {
+  const items = sanitizeRouteGeometry([
+    { ...c("1", "START", "Pipe", "DN80", "E", 2010), fall: "1:100", fall_direction: "with" }, { ...c("2", "1", "Support", "DN80", "E"), offset_mm: 1500 },
+    c("3", "2", "Elbow", "DN80", "E-to-DOWN", 90), c("4", "3", "Pipe", "DN80", "DOWN", 410),
+  ]);
+  const p = placeRoute(items);
+  assert.deepEqual(p.map((x) => x.component), ["Pipe", "Support", "Pipe", "Pipe", "Bend", "Pipe"]);
+  assert.deepEqual([p[1].start_x, p[1].start_z], [1500, -15]);
+  assert.deepEqual([p[4].start_x, p[4].start_z, p[4].length_mm], [2100, -21, null]);
+  assert.deepEqual([p[5].end_x, p[5].end_z], [2100, -431]);
+  assert.equal(p.filter((x) => x.component === "Pipe").reduce((n, x) => n + x.length_mm, 0), 2510);
+  assert.deepEqual(mergeAndCalculate([], p, { x: 0, y: 0, z: 0 }).continuityIssues, []);
+  assert.equal(items[0].length_mm, 2010); // observasjonen endres ikke
+  const guess = placeRoute(sanitizeRouteGeometry([c("1", "START", "Pipe", "DN80", "E", 2010), { ...c("2", "1", "Elbow", "DN80", "E-to-DOWN", 90), dimension_text: null }]));
+  assert.equal(guess.at(-1).start_x, 2010);
+});

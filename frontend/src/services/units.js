@@ -14,16 +14,16 @@ const TAG_RE = /^\d{2}[A-Z]{2,4}\d{3,}[A-Z]?$/;
 /** Tolker kundens tekstbokser på én side. */
 export function parseMarkups(annotations = []) {
   const units = [], includedIn = [], classes = [];
-  let verifyClass = false;
+  let verifyClass = false, heatTrace = false;
   annotations.forEach((lines) => {
     const first = lines[0];
     // [FASE 5-FIKS] Én boks kan ha flere tagger, og noen er skrevet med mellomrom etter bindestreken.
     const prefixed = lines.map((l) => l.match(/^(vlv|flg|sup)-\s*(.+)$/i)).filter(Boolean);
     const included = first.match(/^incl\.?\s+in\s+(.+)$/i);
-    const insul = first.match(/^insul(?:ation)?\.?\s+class\s+(?:changed?\s+to\s+)?(.+)$/i);
+    const insul = first.match(/^(?:insul(?:ation)?\.?\s+class|class\s+insul(?:ation)?\.?)\s+(?:changed?\s+to\s+)?(.+)$/i);
     if (prefixed.length) prefixed.forEach((m) => units.push({ tag: `${m[1]}-${m[2].trim()}`, type: PREFIX_TYPE[m[1].toLowerCase()] }));
     else if (included) includedIn.push(included[1].trim());
-    else if (insul) { classes.push(insul[1].trim()); verifyClass ||= lines.some((l) => /\bverify\b/i.test(l)); }
+    else if (insul) { classes.push(insul[1].trim()); verifyClass ||= lines.some((l) => /\bverify\b/i.test(l)); heatTrace ||= /\+\s*HT\b/i.test(insul[1]); }
     else if (TAG_RE.test(first)) {
       const cls = lines.map((l) => l.match(/klasse\s*(\S+)/i)).find(Boolean);
       units.push({
@@ -35,7 +35,7 @@ export function parseMarkups(annotations = []) {
       });
     }
   });
-  return { units, includedIn, classes: [...new Set(classes)], verifyClass };
+  return { units, includedIn, classes: [...new Set(classes)], verifyClass, heatTrace };
 }
 
 function withProcess(unit, process) {
@@ -93,22 +93,27 @@ export function buildUnits(rows = [], pages = []) {
 
   // Kundens tag «Sup-…-S17» / «Vlv-34-HCV-1» peker på en MTO-rad på samme ark: posisjon 17
   // av samme type, eller samme ventiltag. Da er det én enhet, ikke to.
-  const adoptMtoUnit = (page, u) => {
+  const adoptMtoUnit = (page, u, loneTag) => {
     const pos = (u.tag.match(/-[SF](\d+)$/i) || [])[1];
-    const twin = [...byTag.values()].find((m) => !m.marked && m.pageKey === page.key && m.type === u.type
+    // [FASE 5-FIKS] Én merket ventil og én ventil uten tag på arket: det er samme ventil.
+    const valves = [...byTag.values()].filter((m) => !m.marked && m.pageKey === page.key && m.type === "Ventil");
+    const lone = loneTag && u.type === "Ventil" && valves.length === 1 && /^V[\d?]/.test(valves[0].tag) ? valves[0] : null;
+    const twin = lone || [...byTag.values()].find((m) => !m.marked && m.pageKey === page.key && m.type === u.type
       && (u.type === "Ventil" ? u.tag.toUpperCase().endsWith(`-${m.tag.toUpperCase()}`) : pos && m.position === pos));
     if (!twin) return;
     byTag.delete(twin.key);
-    byTag.set(u.tag, { ...twin, key: u.tag, tag: u.tag });
+    byTag.set(u.tag, { ...twin, key: u.tag, tag: u.tag, ...(lone ? { row_review: [...(lone.row_review || []), `Koblet til pos ${lone.position}: eneste ventil på arket`] } : {}) });
   };
 
   pages.forEach((page) => {
-    const { units, classes, verifyClass } = parseMarkups(page.annotations);
-    units.forEach((u) => { adoptMtoUnit(page, u); add(withProcess({
+    const { units, classes, verifyClass, heatTrace } = parseMarkups(page.annotations);
+    const loneTag = units.filter((u) => u.type === "Ventil").length === 1;
+    units.forEach((u) => { adoptMtoUnit(page, u, loneTag); add(withProcess({
       key: u.tag, tag: u.tag, type: u.type, position: null, size: null, od_mm: null, rating: null, material: null,
       insulation_class: u.insulation_class ?? (classes.length === 1 ? classes[0] : null),
       class_candidates: u.insulation_class || classes.length < 2 ? null : classes,
       verify_class: verifyClass && !u.insulation_class ? true : null,
+      ...(heatTrace && classes.length === 1 ? { heat_trace: "Ja, fra kundens merknad" } : {}),
       order_no: u.order_no ?? null, note: u.note ?? null, description: null,
       marked: true, pages: [page.label], pageKey: page.key,
     }, page.process)); });
