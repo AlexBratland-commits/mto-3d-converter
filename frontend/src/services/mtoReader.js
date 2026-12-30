@@ -50,6 +50,7 @@ export function reconcileProcess(a, b) {
 /** [FASE 5-FIKS] ISOGEN-lister skriver rørlengden i antallskolonnen. 50 like rør på én rad finnes ikke i praksis. */
 export function lengthFromQuantity(row) {
   const { quantity: q, length_mm: l } = row;
+  if (/^pipe$/i.test(String(row.component || "").trim()) && q !== null && q !== undefined && q <= 0) return flag(row, `Røret står med ${q} mm i listen. Det er ikke et ekte rør, så avklar det`);
   if (row.length_ambiguous || !/^pipe$/i.test(String(row.component || "").trim()) || !Number.isInteger(q) || q < 50) return row;
   if (l === q) return { ...row, quantity: 1 };
   if (l === null) return flag({ ...row, quantity: 1, length_mm: q }, "Lengden sto i antallskolonnen");

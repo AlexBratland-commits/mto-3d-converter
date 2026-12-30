@@ -16,8 +16,45 @@ function slopeOf(c) {
   return ratio >= 5 ? (c.fall_direction === "against" ? 1 : -1) / ratio : 0;
 }
 
+const SIDES = { N: [0, 1], S: [0, -1], E: [1, 1], W: [1, -1], UP: [2, 1], DOWN: [2, -1] };
+/** [FASE 5-FIKS] Skrått rør: målene i det skraverte feltet på tegningen, som [x, y, z] i mm. */
+function skewOf(c) {
+  if (c.component !== "Pipe" || !c.skew || typeof c.skew !== "object") return null;
+  const legs = Object.entries(c.skew).filter(([, v]) => v !== null && v !== undefined && v !== "");
+  if (legs.length < 2 || legs.some(([k, v]) => !SIDES[k.toUpperCase()] || !(Number(v) > 0))) return null;
+  const out = [0, 0, 0], used = new Set();
+  for (const [k, v] of legs) {
+    const [axis, sign] = SIDES[k.toUpperCase()], i = axis === 2 ? 2 : axis === 1 ? 0 : 1;
+    if (used.has(i)) return null; // N og S samtidig gir ikke mening
+    used.add(i);
+    out[i] = sign * Number(v);
+  }
+  return out;
+}
+
+function withSkew(c) {
+  const legs = skewOf(c);
+  if (!legs) return c;
+  const size = Math.hypot(...legs), read = Number(c.length_mm);
+  const main = legs.findIndex((v) => Math.abs(v) === Math.max(...legs.map(Math.abs)));
+  const direction = [["W", "E"], ["S", "N"], ["DOWN", "UP"]][main][legs[main] > 0 ? 1 : 0];
+  const { _needsLengthReview: _n, ...rest } = c;
+  const out = { ...rest, direction, _skew: legs, length_mm: read > 0 ? read : Math.round(size), _lengthSource: "AI_vision" };
+  return read > 0 && Math.abs(read - size) > Math.max(5, size * 0.01) ? flag(out, `Skrått mål ${read} mm passer ikke med ${Object.values(c.skew).join(" og ")} i det skraverte feltet`) : out;
+}
+
 /** Støttens eget mål deler røret, og bendets eget mål blir et rørstykke foran hjørnet. Totalmålene er uendret. */
-export function expandMeasures(items) {
+export function expandMeasures(source) {
+  // En støtte kan være målt fra forrige støtte. Summen fra rørets start regnes her, ikke av AI.
+  const byId = new Map(source.map((c) => [String(c.id), c]));
+  const offset = (c, seen = new Set()) => {
+    const own = Number(c.offset_mm), from = byId.get(String(c.offset_from ?? ""));
+    if (!(own > 0) || seen.has(c)) return null;
+    if (from?.component !== "Support") return own;
+    const before = offset(from, seen.add(c));
+    return before === null ? null : before + own;
+  };
+  const items = source.map((c) => withSkew(c.component === "Support" ? { ...c, offset_mm: offset(c) } : c));
   const out = items.map((c) => ({ ...c }));
   const find = (ref) => { const id = String(ref ?? "").replace("BRANCH:", ""); return out.find((c) => String(c.id) === id); };
   const ids = new Set(out.map((c) => String(c.id)));
@@ -26,10 +63,14 @@ export function expandMeasures(items) {
 
   items.filter((c) => c.component === "Support" && Number(c.offset_mm) > 0).sort((a, b) => b.offset_mm - a.offset_mm).forEach(({ id }) => {
     const s = out.find((c) => c.id === id), pipe = pipeBefore(s), at = Number(s.offset_mm);
-    if (!pipe || !(Number(pipe.length_mm) > at)) return;
+    if (!pipe || pipe._skew || !(Number(pipe.length_mm) > at)) return;
     const rest = { ...pipe, id: newId(`${pipe.id}b`), connects_from: s.id, length_mm: Number(pipe.length_mm) - at, dimension_text: null, _splitFrom_mm: pipe.length_mm };
     // Alt som hang på enden av røret eller støtten, henger nå på siste rørstykke.
-    out.forEach((c) => { if (c !== s && c !== pipe && [String(pipe.id), String(s.id)].includes(String(c.connects_from))) c.connects_from = rest.id; });
+    // Støtter som står tidligere på samme rør, blir på første rørstykke. [FASE 5-FIKS]
+    const earlier = (c) => c !== s && c.component === "Support" && Number(c.offset_mm) > 0 && Number(c.offset_mm) <= at && pipeBefore(c) === pipe;
+    const before = out.filter(earlier), on = [pipe, s, ...before].map((c) => String(c.id));
+    out.forEach((c) => { if (c !== s && c !== pipe && !before.includes(c) && on.includes(String(c.connects_from))) c.connects_from = rest.id; });
+    before.forEach((c) => { c.connects_from = pipe.id; });
     pipe.length_mm = at;
     s.connects_from = pipe.id;
     out.splice(out.indexOf(s), 1);
@@ -114,12 +155,20 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
       const turn = c.component === "Bend" ? parseBendParts(c.direction) : null;
       let vec = getVector(c.direction) || getVector(dir) || [0, 0, 0];
       if (!vec[2]) vec = [vec[0], vec[1], slopeOf(c)];
-      const end = at.map((v, i) => Math.round((v + vec[i] * advance.get(id)) * 1000) / 1000);
+      if (c._skew) { const size = Math.hypot(...c._skew); vec = c._skew.map((v) => v / size); }
+      const step = c._skew && advance.get(id) === Number(c.length_mm) ? Math.hypot(...c._skew) : advance.get(id);
+      const end = at.map((v, i) => Math.round((v + vec[i] * step) * 1000) / 1000);
       placed.set(id, { ...c, start_x: at[0], start_y: at[1], start_z: at[2], end_x: end[0], end_y: end[1], end_z: end[2] });
       children.get(id).forEach((k) => queue.push({ id: k, at: end, dir: turn ? turn[1] : c.direction || dir }));
     }
   });
   return placed.size === items.length ? items.map((c) => placed.get(String(c.id))) : observed;
+}
+
+/** Modell fra før koordinatene ble lagret: kontrollen kan ikke regnes på nytt, og da skal ikke gammel melding stå. */
+export function staleNotes(notes = []) {
+  const left = notes.filter((n) => !/^Enden ved /.test(n));
+  return left.length === notes.length ? notes : ["Modellen er rettet, men kontrollen mot koordinatene er fra før rettingen. Bygg 3D på nytt for å få den oppdatert.", ...left];
 }
 
 /** Hvor på ruten ligger feilen? Alt fram til siste felles del med en ende som stemmer, er bekreftet. */
@@ -143,19 +192,22 @@ export function checkEndpoints(components, endpoints) {
   const known = (Array.isArray(endpoints) ? endpoints : []).flatMap((e) => {
     const c = components.find((x) => String(x.id) === String(e?.component_id));
     const real = [num(e?.east), num(e?.north), num(e?.el)];
-    if (!c || !Number.isFinite(c.start_x) || real.some((v) => !Number.isFinite(v))) return [];
+    if (!c || !Number.isFinite(c.start_x) || !real.some((v) => Number.isFinite(v))) return [];
     const s = e.at === "start" ? "start" : "end";
     const vec = getVector(c.direction) || [0, 0, 0], inner = s === "end" ? c._innerFlange_mm || 0 : 0;
     return [{ c, real, model: [c[`${s}_x`], c[`${s}_y`], c[`${s}_z`]].map((v, i) => v + vec[i] * inner) }];
   });
-  const [ref, ...rest] = known;
+  // Bare høyden kan være oppgitt, f.eks. ved et bend. Utgangspunktet må ha alle tre.
+  const full = (k) => k.real.every((v) => Number.isFinite(v));
+  const ref = known.find(full), rest = ref ? known.filter((k) => k !== ref) : [];
   const hints = [];
-  const checks = rest.map(({ c, real, model }) => {
+  const checks = rest.map((k) => {
+    const { c, real, model } = k;
     const off = real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
     const wrong = off.map((v, i) => [v, [["øst", "vest"], ["nord", "sør"], ["opp", "ned"]][i]]).filter(([v]) => Math.abs(v) > TOLERANCE_MM);
-    return { c, wrong };
+    return { c, wrong, full: full(k) };
   });
-  const good = [ref?.c, ...checks.filter((x) => !x.wrong.length).map((x) => x.c)];
+  const good = [ref?.c, ...checks.filter((x) => !x.wrong.length && x.full).map((x) => x.c)];
   const notes = checks.flatMap(({ c, wrong }) => {
     const where = wrong.length ? locate(components, c, good, ref.c) : "";
     if (wrong.length) hints.push(`Enden ved del ${c.id} (${c.component} ${c.size_dn_nps}) stemmer ikke med koordinatene i retning ${wrong.map(([, n]) => n.join("–")).join(" og ")}. ${where ? `Feilen ligger trolig ${where}, for endene før det stemmer. ` : ""}Se på alle mål i den retningen fram til enden.`);

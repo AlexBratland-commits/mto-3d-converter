@@ -472,7 +472,9 @@ export function sanitizeRouteGeometry(routeItems, lomItems = null) {
       // [FASE 2a-FIKS] B1: canonicalSizeKey også på AI-siden ved MTO-oppslag.
       const compSize = canonicalSizeKey(cleanComp.size_dn_nps);
 
-      if (aiLen < 10 || aiLen > 10000) {
+      // [FASE 5-FIKS] Et uvanlig mål er ekte når AI har skrevet av tallet på tegningen.
+      const written = Number(cleanComp.dimension_text) === aiLen && aiLen >= 1 && aiLen <= 60000;
+      if ((aiLen < 10 || aiLen > 10000) && !written) {
         cleanComp.length_mm = null;
         cleanComp._needsLengthReview = true;
         cleanComp.confidence = Math.min(cleanComp.confidence || 1, 0.1);

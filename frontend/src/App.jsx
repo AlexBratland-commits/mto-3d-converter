@@ -6,7 +6,7 @@ import { buildUnits } from "./services/units";
 import { insulationSummary } from "./services/insulation";
 import { modelledItems } from "./services/analysis";
 import { parsePrimaryDN } from "./services/parseUtils";
-import { applyLengthEdits, routeNotes } from "./services/routePlacement";
+import { applyLengthEdits, routeNotes, staleNotes } from "./services/routePlacement";
 import { clearActiveProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
 import DrawingUploader from "./components/DrawingUploader";
 import LOMTabellUploader from "./components/LOMTabellUploader";
@@ -97,7 +97,11 @@ export default function App() {
   // [FASE 5-FIKS] En rettet lengde flytter modellen, og kontrollen mot tegningen regnes på nytt.
   const editComponents = (rows) => {
     const moved = applyLengthEdits(components || [], rows);
-    if (!diagnostics.endpoints) { setComponents(moved); return; }
+    if (!diagnostics.endpoints) {
+      setComponents(moved);
+      if (moved !== rows) setDiagnostics((d) => ({ ...d, drawingNotes: staleNotes(d.drawingNotes) }));
+      return;
+    }
     const { components: checked, notes } = routeNotes(moved, diagnostics.endpoints);
     setComponents(checked);
     setDiagnostics((d) => ({ ...d, drawingNotes: notes }));

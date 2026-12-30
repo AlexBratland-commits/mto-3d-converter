@@ -20,6 +20,8 @@ Hvis ingen data: {"components": []}
   "length_mm": <tall eller null>,
   "dimension_text": "<eksakt tall du leste fra dimensjonslinjen, f.eks '707' eller null>",
   "offset_mm": <bare Support, ellers null>,
+  "offset_from": "<id til forrige Support, eller null>",
+  "skew": <bare skrå rør, f.eks. {"N": 120, "DOWN": 120}, ellers null>,
   "fall": <"1:100" eller null>,
   "fall_direction": "with|against|null",
   "confidence": 0.0-1.0,
@@ -41,13 +43,16 @@ For Valve, Flange og Reducer:
 - Er stykket UT av hjørnet også målt for seg (fra hjørne til sveis), er det en egen Pipe etter bendet, med ny retning, også når en ventil kommer rett etter.
 - Følg små grener helt ut til siste del: nippel, slangekobling, plugg eller instrument.
 - Support: Går et eget mål fra starten av røret til støtten, legg det i "offset_mm" på støtten. Røret beholder hele sitt eget mål. Ikke del røret og ikke regn ut resten. Ellers null.
+- Er støtten målt fra forrige støtte og ikke fra rørets start, sett "offset_from" til id-en til den støtten. ALDRI legg sammen selv.
+- SKRÅTT RØR: Går røret på skrå (mellom 45°-bend, eller med et skravert felt ved siden av), les tallene på sidene av det skraverte feltet og legg dem i "skew" med hver sin retning (N, S, E, W, UP, DOWN). Tallet langs selve røret legges i "dimension_text" og "length_mm". Bruk nordpilen: følg siden av feltet parallelt med nord-, øst- eller høydeaksen.
+- MÅL PÅ REKKE: Står flere mål etter hverandre langs samme strekk (f.eks. 110, 13500 og 940, eller 160, 3 og 4700), er hvert mål en egen Pipe i rekkefølge. Hopp ALDRI over de små (som 3, 70, 110 og 160). Lange mål over 10000 er også vanlige.
 - Står det "FALL 1:100" e.l. langs et rør: "fall": "1:100", og "fall_direction": "with" hvis det faller i rørets "direction", ellers "against". Ellers null.
 - Olet og Tee: "length_mm" er alltid null. Målet til grenpunktet hører til røret.
 
 ═══ KOORDINATER ═══
 Står det koordinater (E, N, EL) ved endene av røret eller ved enden av en gren, skriv dem ALLE av i "endpoints" ved siden av "components":
 "endpoints": [{"component_id": "<id>", "at": "start|end", "east": <tall>, "north": <tall>, "el": <tall>}]
-Ta med ALLE ender. Begynn med starten av første rør. Kan du ikke lese dem: utelat dem. ALDRI gjett.
+Står det bare en høyde (EL) ved et bend, ta det med også, med "component_id" til bendet og "east" og "north" som null. Ta med ALLE ender. Begynn med starten av første rør. Kan du ikke lese dem: utelat dem. ALDRI gjett.
 
 Du er ikke en forklarings-AI. Returner kun JSON.`;
 };

@@ -53,6 +53,7 @@ function findMtoHeader(items) {
 const TYPE_RULES = [
   [/\bOLET\b|\bWOL\b/i, "Weldlet"],
   [/^PIPE\s*SUPPORT/i, "Support"], // [FASE 5-FIKS] må stå før rør
+  [/^PIPE\s+NIPPLE/i, "Nipple"],
   [/^PIPE?\b/i, "Pipe"],
   [/^(ELB|ELBOW|BEND)\b/i, "Bend"],
   [/^RED(UCER)?\b/i, "Reducer"],
@@ -65,7 +66,8 @@ const TYPE_RULES = [
   [/^STB\b|^[*x\d\s]*STUD|^BOLT/i, "Stud Bolt"],
   [/\bLOCK\b|INTERLOCK/i, "Lock"],
   [/SPECTACLE|^SPEC\.?\s*BLIND/i, "Spectacle Blind"],
-  [/^FLG\b|^FLANGE/i, "Flange"],
+  [/^BL(?:IND)?\.?\s*(?:FLG|FLANGE)\b/i, "Blind Flange"],
+  [/^FLG\b|^FLANGE|^W\.?N\.?\s*(?:FLG|FLANGE)\b|^WELD(?:ING)?\s*NECK/i, "Flange"],
   [/^VDS\b|\bVALVE\b|^V-[A-Z]{3,}/i, "Valve"],
   [/\bPLUG\b/i, "Plug"],
   [/WEAR\s*PLATE/i, "WearPlate"],

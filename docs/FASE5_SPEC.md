@@ -177,3 +177,14 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - OCR retter aldri et tall. Endres raden etterpå, gjelder ikke merket lenger. Feiler OCR, går lesingen videre.
 - PASS: riktig liste gir ingen falske flagg på tre skannede ark, feil antall/størrelse og utelatt rad oppdages, og
   kontrollen virker i nettleseren uten andre nettsider.
+
+## 5w Lange rør, skrå rør, støtter på rekke og høyder underveis
+- Et rørmål under 10 mm eller over 10 000 mm godtas når AI har skrevet av akkurat det tallet (opptil 60 000). Ellers som før.
+- Skrått rør: AI skriver av målene i det skraverte feltet som `skew`, f.eks. {"N":120,"DOWN":120}. Koden regner lengde og
+  retning. Passer ikke det skrevne målet med feltet (over 1 % og 5 mm), flagges røret.
+- Støtte målt fra forrige støtte: `offset_from` = id-en til den. Koden legger sammen.
+- Koordinater kan være delvise (bare EL ved et bend). Hver akse som er oppgitt, kontrolleres. Referansen må ha alle tre.
+- «PIPE NIPPLE» er nippel. «WN. FLG», «WELD NECK FLANGE» og «BLIND FLG» gir samme navn i begge lesninger.
+- Rør med null eller negativ lengde i listen flagges.
+- Rettes en lengde i en modell uten lagrede koordinater, sier meldingen at modellen må bygges på nytt, i stedet for å bli stående.
+- PASS: 13 500 mm beholdes, skrå rør havner riktig og gir gyldig STEP, bare-EL avslører feil høyde, 399 rader uendret.

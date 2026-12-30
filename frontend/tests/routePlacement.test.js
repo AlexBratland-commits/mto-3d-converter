@@ -34,7 +34,8 @@ test("Fase 5o: ulest mål flagges, og koordinatene avslører det", () => {
   const bad = checkEndpoints(all, [...good, at("8", "end", 6150, 7500)]);
   assert.match(bad.notes[0], /150 mm lenger øst/);
   assert.deepEqual(checkEndpoints(all, undefined), { checked: 0, notes: [], hints: [] });
-  assert.equal(checkEndpoints(all, [good[0], { component_id: "5", at: "end", east: null, north: 1, el: 1 }]).checked, 0);
+  assert.equal(checkEndpoints(all, [good[0], { component_id: "5", at: "end", east: null, north: null, el: null }]).checked, 0);
+  assert.equal(checkEndpoints(all, [good[0], { component_id: "5", at: "end", east: null, north: null, el: 10 }]).checked, 1); // Fase 5w: bare høyde
 });
 
 test("Fase 5o: endeflens inni ventilmålet gir ikke falskt avvik", () => {
