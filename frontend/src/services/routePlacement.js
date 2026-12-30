@@ -1,3 +1,4 @@
+import { checkCuts } from "./cutCheck.js";
 import { estimateComponentLength, getVector, parseBendParts, resolveParent } from "./geometryEngine.js";
 import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils.js";
 
@@ -245,8 +246,8 @@ export function checkEndpoints(components, endpoints) {
 }
 
 const AXES = ["x", "y", "z"];
-const NO_BRANCH = "Ingenting er tegnet på grenen til T-stykket", STACKED = "Står på samme punkt som en annen avgreining", ANGLE = "Retningen inn og ut gir";
-const STRUCTURE = [NO_BRANCH, STACKED, ANGLE];
+const NO_BRANCH = "Ingenting er tegnet på grenen til T-stykket", STACKED = "Står på samme punkt som en annen avgreining", ANGLE = "Retningen inn og ut gir", CUT = "Lengden passer ikke med noen kapplengde i materiallisten";
+const STRUCTURE = [NO_BRANCH, STACKED, ANGLE, CUT];
 const withoutStructureFlags = (c) => {
   const own = (r) => STRUCTURE.some((s) => r.includes(s));
   if (!c._reviewReasons?.some(own)) return c;
@@ -305,7 +306,11 @@ export function checkStructure(components, rows = []) {
 
 /** Alle meldinger om målene i en AI-lest rute, regnet ut fra delene slik de står nå. */
 export function routeNotes(all, endpoints, rows = []) {
-  const { components, notes: structure } = checkStructure(all.map(withoutStructureFlags), rows);
+  const checked = checkStructure(all.map(withoutStructureFlags), rows), structure = checked.notes;
+  // [FASE 6-FIKS] Strekkene mot kapplengdene. Regnes på nytt når en lengde rettes.
+  const cuts = checkCuts(checked.components, rows), ids = (runs) => new Set(cuts.trusted ? runs.flatMap((r) => r.pipes.map((p) => String(p.id))) : []);
+  const good = ids(cuts.good), bad = ids(cuts.bad);
+  const components = checked.components.map(({ _cutOk: _c, ...c }) => (bad.has(String(c.id)) ? flag(c, CUT) : good.has(String(c.id)) ? { ...c, _cutOk: true } : c));
   const ends = checkEndpoints(components, endpoints);
   const count = (test) => components.filter(test).length;
   const legs = count((c) => c._missingLeg), guessed = count((c) => c._estimatedLength);
@@ -319,6 +324,7 @@ export function routeNotes(all, endpoints, rows = []) {
     ...(turned ? [`${turned} skrå rør har fått retningen regnet ut fra koordinatene. Se radene merket i tabellen.`] : []),
     ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
     ...structure,
+    ...(bad.size ? [`${cuts.bad.length} ${cuts.bad.length === 1 ? "rett strekk" : "rette strekk"} passer ikke med kapplengdene i materiallisten: ${cuts.bad.map((r) => Math.round(r.length)).join(", ")} mm fra hjørne til hjørne. ${cuts.matched} av ${cuts.total} passer.`] : []),
     ...(loose ? [`${loose} ${loose === 1 ? "støtte mangler" : "støtter mangler"} mål, så plasseringen er usikker. Rørene påvirkes ikke.`] : []),
     ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
     ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."]),

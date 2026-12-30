@@ -1,0 +1,127 @@
+import { normalizeComponentName, resolveParent } from "./geometryEngine.js";
+import { parsePrimaryDN } from "./parseUtils.js";
+import { degreesBetween, elbowReach, pointOf, teeReach, vectorOf } from "./fittings.js";
+
+/* ================================================================
+   [FASE 6-FIKS] Kapplengdene i materiallisten som kontroll av målene.
+   Mål mellom to hjørner minus bend og T-stykke = lengden røret kappes til.
+   ================================================================ */
+
+const GAP_MM = 8;      // rotåpninger per rør
+const NO_PIPE_MM = 10; // to deler rett mot hverandre
+const MIN_RUNS = 5, MIN_SHARE = 0.7;
+const PASSES = new Set(["Support", "DeckPenetration", "Instrument", "Weldlet"]);
+const straight = (a, b) => a && b && degreesBetween(a, b) < 1;
+
+/** Rette strekk mellom hjørner, med kapplengde der alle standardmålene er kjent. */
+export function straightRuns(components) {
+  const byId = new Map(components.map((c) => [String(c.id), c]));
+  const parentOf = (c) => byId.get(String(resolveParent(c.connects_from, byId) ?? "")) || null;
+  const children = new Map(components.map((c) => [c, []]));
+  components.forEach((c) => { const p = parentOf(c); if (p) children.get(p).push(c); });
+  const isPipe = (c) => c.component === "Pipe" && Number(c.length_mm) > 0 && vectorOf(c);
+
+  // Nærmeste del med betydning bakover. Kommer røret ut av siden på en olet, er målet fra senter ukjent.
+  const behind = (c, dir) => {
+    let p = parentOf(c), side = /^BRANCH:/.test(String(c.connects_from));
+    while (p && PASSES.has(p.component)) {
+      if (p.component === "Weldlet") { let q = parentOf(p); while (q && PASSES.has(q.component)) q = parentOf(q); if (side || !q || !straight(vectorOf(q), dir)) return { olet: true }; }
+      side = /^BRANCH:/.test(String(p.connects_from));
+      p = parentOf(p);
+    }
+    return { part: p, side };
+  };
+  const ahead = (c, dir) => {
+    const queue = [...children.get(c)], found = [];
+    while (queue.length) {
+      const k = queue.shift();
+      if (/^BRANCH:/.test(String(k.connects_from)) && !PASSES.has(k.component)) continue;
+      if (PASSES.has(k.component)) queue.push(...children.get(k)); else found.push(k);
+    }
+    return found.find((k) => k.component === "Pipe" && (!isPipe(k) || straight(vectorOf(k), dir))) || found.find((k) => k.component !== "Pipe") || null;
+  };
+  const reachInto = (part, dir, dn, side) => {
+    if (!part || (["Bend", "Tee"].includes(part.component) && vectorOf(part))) return 0; // har egne ender i modellen
+    if (part.component === "Bend") {
+      const before = behind(part, dir).part, a = before && vectorOf(before);
+      return a ? elbowReach(dn, degreesBetween(a, dir)) : null;
+    }
+    if (part.component === "Tee") {
+      const before = behind(part, dir).part, main = parsePrimaryDN(part.size_dn_nps) || dn;
+      return side || (before && !straight(vectorOf(before), dir)) ? teeReach(main, dn) : teeReach(main);
+    }
+    return part._estimatedLength || !vectorOf(part) ? null : 0;
+  };
+  const reachOut = (part, dir, dn) => {
+    if (!part || (["Bend", "Tee"].includes(part.component) && vectorOf(part))) return 0;
+    if (part.component === "Bend") {
+      let next = children.get(part)[0];
+      while (next && !vectorOf(next) && PASSES.has(next.component)) next = children.get(next)[0];
+      const b = next && vectorOf(next);
+      return b ? elbowReach(dn, degreesBetween(dir, b)) : null;
+    }
+    if (part.component === "Tee") return teeReach(parsePrimaryDN(part.size_dn_nps) || dn);
+    return part._estimatedLength || !vectorOf(part) ? null : 0;
+  };
+
+  const runs = [];
+  components.filter(isPipe).forEach((first) => {
+    const dir = vectorOf(first), start = behind(first, dir);
+    if (!start.side && start.part?.component === "Pipe" && straight(vectorOf(start.part), dir)) return; // midt i et strekk
+    const pipes = [first];
+    let next = ahead(first, dir);
+    while (next && isPipe(next) && !pipes.includes(next)) { pipes.push(next); next = ahead(next, dir); }
+    const dn = parsePrimaryDN(first.size_dn_nps), length = pipes.reduce((n, p) => n + Math.hypot(...pointOf(p, "end").map((v, i) => v - pointOf(p, "start")[i])), 0);
+    const known = dn && !start.olet && start.part?.component !== "Pipe" && next?.component !== "Pipe" && pipes.every((p) => parsePrimaryDN(p.size_dn_nps) === dn);
+    const a = known ? reachInto(start.part, dir, dn, start.side) : null, b = known ? reachOut(next, dir, dn) : null;
+    runs.push({ pipes, dn, length, cut: a === null || b === null ? null : length - a - b });
+  });
+  return runs;
+}
+
+/** Størst mulig fordeling av radene. `forced` må være med. Null når det blir for mange muligheter. */
+function assign(options, forced = -1) {
+  const order = options.map((_, i) => i).sort((a, b) => options[a].length - options[b].length);
+  let best = -1, steps = 0;
+  const visit = (n, used, count) => {
+    if (++steps > 20000 || count + order.length - n <= best) return;
+    if (n === order.length) { best = count; return; }
+    const i = order[n];
+    options[i].forEach((rows) => { if (!rows.some((r) => used.has(r))) visit(n + 1, new Set([...used, ...rows]), count + 1); });
+    if (i !== forced) visit(n + 1, used, count);
+  };
+  visit(0, new Set(), 0);
+  return steps > 20000 ? null : best;
+}
+
+export function checkCuts(components, rows = []) {
+  const none = { trusted: false, matched: 0, total: 0, good: [], bad: [] };
+  const pieces = rows.filter((r) => normalizeComponentName(r.component) === "Pipe" && Number(r.length_mm) > 0 && !(Number(r.quantity) > 1) && !r.length_ambiguous)
+    .map((r) => ({ dn: parsePrimaryDN(r.size_dn_nps || r.size), mm: Number(r.length_mm) }));
+  if (pieces.length < MIN_RUNS) return none;
+  const runs = straightRuns(components).filter((r) => r.cut !== null);
+  if (runs.length < MIN_RUNS) return none;
+
+  const optionsFor = (extra) => runs.map(({ dn, cut }) => {
+    if (Math.abs(cut) < NO_PIPE_MM) return [[]];
+    const out = [];
+    pieces.forEach((_, i) => {
+      for (let n = 1, sum = 0; n <= 3 && i + n <= pieces.length && pieces[i + n - 1].dn === dn; n++) {
+        sum += pieces[i + n - 1].mm;
+        if ([0, extra].some((e) => cut + e - sum >= 0 && cut + e - sum <= GAP_MM * n)) out.push(Array.from({ length: n }, (_, k) => i + k));
+      }
+    });
+    return out;
+  });
+  let options = optionsFor(0), matched = assign(options);
+  if (matched === null) return none;
+  [50, 100, 150, 200].forEach((extra) => {
+    const o = optionsFor(extra), n = assign(o);
+    if (n !== null && n >= matched + 2) { options = o; matched = n; }
+  });
+  const fits = options.map((o, i) => (o.length ? assign(options, i) === matched : false));
+  return {
+    trusted: matched / runs.length >= MIN_SHARE, matched, total: runs.length,
+    good: runs.filter((_, i) => fits[i]), bad: runs.filter((_, i) => !fits[i]),
+  };
+}

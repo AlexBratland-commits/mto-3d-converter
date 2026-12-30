@@ -215,3 +215,19 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Størrelse uten tommetegn («3x3», «3x1/2») tolkes som tommer når første tall er samme rør som delen henger på.
 - PASS: manglende mål på rette strekk og feil skråretning finnes på konstruerte ruter, flertydige avvik står urørt, én feil
   høyde på tegningen flytter ingenting.
+
+## 6a Kontroll mot kapplengder (AI-lest rute)
+- Et rett strekk mellom to hjørner, minus standardmål for bend og T-stykke (ASME B16.9), skal være kapplengden i materiallisten.
+- Strekk med ukjent standardmål, olet-gren eller ulest mål vurderes ikke. Ett strekk kan være inntil tre rader på rad (skjøt).
+- Åpning per rør: 0–8 mm. Fast monteringstillegg (50/100/150/200 mm) brukes bare når minst to rader til da går opp.
+- Kontrollen gjelder bare når minst 5 strekk kan vurderes og minst 70 % passer. Ellers sies ingenting (listen har ikke kapplengder).
+- Strekk som ikke passer i noen best mulig fordeling, flagges. Strekk som passer, merkes «Kontrollert».
+- Sier koordinatene hvor mye som mangler, men flere rør kan ha det, avgjør kapplengdene hvilket. Bare når nøyaktig ett rør gir
+  bedre samsvar enn før. Kapplengder alene endrer aldri et mål.
+- PASS: manglende mål havner på riktig rør, uklart svar endrer ingenting, liste med summerte rør gir ingen flagg.
+
+## 6b PCF-eksport i vanlig format (frossen fil, godkjent av bruker)
+- `PCFEksport.jsx`: bare eksporten byttes, til `services/pcfExport.js`. Hode med enheter, ett END-POINT per ende med rørstørrelse,
+  ELBOW/TEE/OLET med CENTRE-POINT, BRANCH1-POINT og SKEY.
+- Bend og T-stykker som er punkter i modellen, får standardmål, og naborørene kortes like mye. Finnes ikke målet, advares det.
+- PASS: filen kan leses tilbake av appens egen ISOGEN-leser med samme ender, bendvinkler og størrelser, og alt henger sammen.

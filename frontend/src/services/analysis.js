@@ -180,7 +180,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem);
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed, facts.dimensions);
-    const base = closeRoute(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), answer.json?.endpoints); // [FASE 5-FIKS]
+    const base = closeRoute(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), answer.json?.endpoints, lom); // [FASE 5-FIKS]
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg);

@@ -1,42 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { toPcf } from "../services/pcfExport";
 
 export default function PCFEksport({ components }) {
   const [showImport, setShowImport] = useState(false);
 
-  // Generer PCF-streng fra components
-  const generatePCF = () => {
-    if (!components || components.length === 0) return "";
-    let pcf = "";
-    components.forEach((c, idx) => {
-      const type = classifyForPCF(c.component);
-      const size = c.size_dn_nps ? c.size_dn_nps.replace(/[^\d]/g, "") : "";
-      pcf += `${type}\n`;
-      pcf += `  END-POINT ${c.start_x}, ${c.start_y}, ${c.start_z}, ${c.end_x}, ${c.end_y}, ${c.end_z}\n`;
-      if (size) pcf += `  SIZE ${size}\n`;
-      if (c.spec_material) pcf += `  MATERIAL ${c.spec_material}\n`;
-      if (c.schedule) pcf += `  SCHEDULE ${c.schedule}\n`;
-      if (c.insulation_thickness_mm > 0) pcf += `  INSULATION ${c.insulation_thickness_mm}\n`;
-      if (c.insulation_class) pcf += `  INSULATION-CLASS ${c.insulation_class}\n`;
-      if (c.bend_type) pcf += `  TYPE ${c.bend_type}\n`;
-      pcf += "\n";
-    });
-    return pcf.trim();
-  };
-
-  const classifyForPCF = (compName) => {
-    const n = (compName || "").toLowerCase();
-    if (n.includes("bend")) return "BEND";
-    if (n.includes("valve")) return "VALVE";
-    if (n.includes("flange")) return "FLANGE";
-    if (n.includes("reducer")) return "REDUCER";
-    if (n.includes("tee")) return "TEE";
-    return "PIPE";
-  };
+  // [FASE 6-FIKS] Vanlig ISOGEN-format fra services/pcfExport.js. Målene regnes ut der.
+  const { text: pcfOut, warnings } = useMemo(() => (components?.length ? toPcf(components) : { text: "", warnings: [] }), [components]);
 
   const handleDownloadPCF = () => {
-    const pcfText = generatePCF();
-    if (!pcfText) return alert("Ingen komponenter å eksportere.");
-    const blob = new Blob([pcfText], { type: "text/plain" });
+    if (!pcfOut) return alert("Ingen komponenter å eksportere.");
+    const blob = new Blob([pcfOut], { type: "text/plain" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "export.pcf";
@@ -100,7 +73,13 @@ export default function PCFEksport({ components }) {
       </p>
       {components && components.length > 0 && (
         <div style={{ background: "var(--panel-2)", padding: "1rem", borderRadius: "0.5rem", maxHeight: "200px", overflow: "auto", fontFamily: "monospace", fontSize: "0.8rem", color: "var(--text)" }}>
-          <pre>{generatePCF()}</pre>
+          <pre>{pcfOut}</pre>
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div style={{ marginTop: "1rem" }}>
+          <strong>Kontroller før filen brukes ({warnings.length})</strong>
+          <ul>{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
         </div>
       )}
       <div className="collapse-toggle" onClick={() => setShowImport(!showImport)} style={{ marginTop: "1rem" }}>

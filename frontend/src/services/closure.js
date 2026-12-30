@@ -1,5 +1,6 @@
 import { getVector } from "./geometryEngine.js";
 import { normalizeSizeToDN, parsePrimaryDN } from "./parseUtils.js";
+import { checkCuts } from "./cutCheck.js";
 import { checkStructure, controlPoints, expandMeasures, pathFinder, placeRoute, TOLERANCE_MM } from "./routePlacement.js";
 
 /* ================================================================
@@ -42,8 +43,8 @@ function straightRuns(stretch, axis, sign) {
   return runs;
 }
 
-/** Ett tillegg som koordinatene krever, eller null. */
-function nextFix(placed, endpoints) {
+/** Ett tillegg som koordinatene krever, eller null. Med `choose` avgjør kapplengdene når flere rør er mulige. */
+function nextFix(placed, endpoints, choose = null) {
   const { known, ref, offset } = controlPoints(placed, endpoints);
   if (!ref) return null;
   const path = pathFinder(placed);
@@ -63,21 +64,26 @@ function nextFix(placed, endpoints) {
       if (k.route[0] !== ref.c && from === 0) continue;
       const stretch = k.route.slice(from, k.reach);
       const extent = (c) => Math.abs(c[`end_${AXES[axis]}`] - c[`start_${AXES[axis]}`]) > 1;
-      if (stretch.some((c) => extent(c) && (c.component !== "Pipe" || c._skew))) continue;
       const runs = straightRuns(stretch, axis, Math.sign(v));
+      const fixFor = ({ pipes, tail }) => { const blank = pipes.filter((c) => !(Number(c.length_mm) > 0)); return { by: Math.abs(v), pipe: blank[0] || pipes.at(-1), blank: blank.length === 1, tail, next: k.route[k.route.indexOf(tail) + 1] || null, blanks: blank.length }; };
+      if (choose) {
+        const picked = choose(runs.map(fixFor).filter((f) => f.blanks < 2));
+        if (picked) return { ...picked, byCut: true };
+        continue;
+      }
+      if (stretch.some((c) => extent(c) && (c.component !== "Pipe" || c._skew))) continue;
       if (runs.length !== 1) continue;
-      const [{ pipes, tail }] = runs;
-      const blank = pipes.filter((c) => !(Number(c.length_mm) > 0));
+      const [{ pipes }] = runs, fix = fixFor(runs[0]);
       const agrees = points.some((p) => p !== k && p.route.slice(0, p.reach).includes(pipes.at(-1)) && Number.isFinite(p.off[axis]) && off0(p.off[axis] - v));
-      if (blank.length > 1 || (!blank.length && !agrees)) continue;
-      return { by: Math.abs(v), pipe: blank[0] || pipes.at(-1), blank: blank.length === 1, tail, next: k.route[k.route.indexOf(tail) + 1] || null };
+      if (fix.blanks > 1 || (!fix.blanks && !agrees)) continue;
+      return fix;
     }
   }
   return null;
 }
 
-function applyFix(items, { by, pipe, blank, tail, next }) {
-  const reason = `${by} mm er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Kontroller`;
+function applyFix(items, { by, pipe, blank, tail, next, byCut }) {
+  const reason = `${by} mm er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest.${byCut ? " Kapplengdene i materiallisten viser at det hører til her." : ""} Kontroller`;
   if (blank || !next) {
     return items.map((c) => {
       if (String(c.id) !== String(pipe.id)) return c;
@@ -94,10 +100,21 @@ function applyFix(items, { by, pipe, blank, tail, next }) {
   return out;
 }
 
-function closeRuns(start, endpoints) {
+/** Nøyaktig ett rør må gi bedre samsvar med kapplengdene enn før, og selv passe. */
+function chooserFor(items, placed, rows) {
+  const before = checkCuts(placed, rows);
+  return (fixes) => {
+    const scored = fixes.map((fix) => ({ fix, cuts: checkCuts(placeRoute(applyFix(items, fix)), rows) }));
+    const better = scored.filter(({ fix, cuts }) => cuts.trusted && cuts.matched > before.matched && cuts.good.some((r) => r.pipes.some((p) => String(p.id) === String(fix.pipe.id))));
+    const top = Math.max(...better.map((x) => x.cuts.matched)), best = better.filter((x) => x.cuts.matched === top);
+    return best.length === 1 ? best[0].fix : null;
+  };
+}
+
+function closeRuns(start, endpoints, rows = null) {
   let items = start, placed = placeRoute(items);
   for (let n = 0; n < 12; n++) {
-    const fix = nextFix(placed, endpoints);
+    const fix = nextFix(placed, endpoints) || (rows ? nextFix(placed, endpoints, chooserFor(items, placed, rows)) : null);
     if (!fix) break;
     items = applyFix(items, fix);
     placed = placeRoute(items);
@@ -120,12 +137,14 @@ function skewChoices(skew) {
 }
 
 /** Bendene rundt et skrått rør får retning fra naborørene. Selve det skrå røret styres av `skew`. */
-export function closeRoute(source, endpoints) {
+export function closeRoute(source, endpoints, rows = []) {
   if (!Array.isArray(endpoints) || !endpoints.length) return source;
   const items = expandMeasures(source);
   const plain = closeRuns(items, endpoints);
   const tilted = items.filter((c) => c._skew);
-  const result = (r) => (r.items === items ? source : r.items);
+  // Kapplengdene brukes til slutt, når retningene er på plass.
+  const finish = (list) => closeRuns(list, endpoints, rows).items;
+  const result = (r) => { const out = r.open ? finish(r.items) : r.items; return out === items ? source : out; };
   if (!plain.open || !tilted.length || tilted.length > 4) return result(plain);
 
   const turn = (list, id, skew) => list.map((c) => { if (String(c.id) !== id) return c; const { _skew: _s, ...rest } = c; return { ...rest, skew }; });
@@ -151,5 +170,5 @@ export function closeRoute(source, endpoints) {
   visit(0, items, 0, []);
   if (best.length !== 1 || best[0].open >= plain.open) return result(plain);
   const turned = new Map(best[0].picked.map((o) => [o.id, o.skew]));
-  return best[0].items.map((c) => (turned.has(String(c.id)) ? { ...flag(c, `Retningen er regnet ut fra koordinatene: ${Object.entries(turned.get(String(c.id))).map(([k, v]) => `${k} ${v}`).join(" og ")}. Kontroller`), _computedSkew: true } : c));
+  return finish(best[0].items).map((c) => (turned.has(String(c.id)) ? { ...flag(c, `Retningen er regnet ut fra koordinatene: ${Object.entries(turned.get(String(c.id))).map(([k, v]) => `${k} ${v}`).join(" og ")}. Kontroller`), _computedSkew: true } : c));
 }

@@ -175,9 +175,6 @@ export default function App() {
   /* ── Eksport ───────────────────────────────────────────────────── */
   const exportXlsx = (list) => { if (!downloadWorkbook({ units: list, rows: lomRows, pages }, "MTO_flow.xlsx")) notify("Ingen data å eksportere ennå.", "warn"); };
   const csv = (rows) => `\ufeff${XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(rows))}`;
-  // [FASE 3-FIKS] F6: STEP-skriveren kjenner bare «DN200». «DN200xDN100» falt til 25 mm radius.
-  // PCF-skriveren slo på samme måte sifrene sammen til størrelse 200100.
-  const cadComponents = useMemo(() => (components || []).map((c) => { const dn = parsePrimaryDN(c.size_dn_nps); return dn ? { ...c, size_dn_nps: `DN${dn}` } : c; }), [components]);
   // [FASE 3e] F9: visningen har Y opp, modellen har Z opp.
   const viewComponents = useMemo(() => {
     const view = toView(components || []);
@@ -306,7 +303,7 @@ export default function App() {
           </>
         ) : noModel)}
 
-        {view === "pcf" && (components ? <PCFEksport components={cadComponents} /> : noModel)}
+        {view === "pcf" && (components ? <PCFEksport components={components} /> : noModel)}
         {view === "diff" && (
           <>
             <DiffComparison onDataA={setDiffA} onDataB={setDiffB} />
