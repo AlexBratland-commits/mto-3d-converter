@@ -1,0 +1,155 @@
+import { getVector } from "./geometryEngine.js";
+import { normalizeSizeToDN, parsePrimaryDN } from "./parseUtils.js";
+import { checkStructure, controlPoints, expandMeasures, pathFinder, placeRoute, TOLERANCE_MM } from "./routePlacement.js";
+
+/* ================================================================
+   [FASE 5-FIKS] Manglende mål regnes ut fra koordinatene på tegningen,
+   men bare når ett svar er mulig. Alt som regnes ut, flagges.
+   ================================================================ */
+
+const AXES = ["x", "y", "z"];
+const SIDES = [["E", "W"], ["N", "S"], ["UP", "DOWN"]];
+const PASSES = new Set(["Support", "DeckPenetration", "Instrument"]);
+const flag = (c, reason) => ({ ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
+const off0 = (v) => Math.abs(v) <= TOLERANCE_MM;
+
+/** «3x1/2» uten tommetegn er tommer når 3" er røret delen sitter på. Ellers vet vi det ikke. */
+export function withInchSizes(items) {
+  const byId = new Map(items.map((c) => [String(c.id), c]));
+  return items.map((c) => {
+    const size = String(c.size_dn_nps || "").replace(/\s/g, "");
+    if (!/^\d+(?:\/\d+)?(?:x\d+(?:\/\d+)?)?$/i.test(size)) return c;
+    const parent = byId.get(String(c.connects_from ?? "").replace("BRANCH:", ""));
+    const [main, branch] = size.split(/x/i).map((s) => normalizeSizeToDN(`${s}"`));
+    if (!parent || !/^DN/.test(main) || parsePrimaryDN(parent.size_dn_nps) !== parsePrimaryDN(main)) return c;
+    return { ...c, size_dn_nps: !branch || branch === main ? main : `${main}x${branch}` };
+  });
+}
+
+/** Rette rør i én retning på strekket. T-stykker, bend og olets skiller dem, for der er plasseringen et eget mål. */
+function straightRuns(stretch, axis, sign) {
+  const runs = [];
+  let run = null;
+  stretch.forEach((c) => {
+    const vec = getVector(c.direction);
+    if (c.component === "Pipe" && !c._skew && vec && vec[axis] === sign) {
+      if (!run) runs.push((run = { pipes: [], tail: c }));
+      run.pipes.push(c);
+      run.tail = c;
+    } else if (run && PASSES.has(c.component)) run.tail = c;
+    else run = null;
+  });
+  return runs;
+}
+
+/** Ett tillegg som koordinatene krever, eller null. */
+function nextFix(placed, endpoints) {
+  const { known, ref, offset } = controlPoints(placed, endpoints);
+  if (!ref) return null;
+  const path = pathFinder(placed);
+  const points = known.map((k) => { const route = path(k.c); return { ...k, route, reach: route.length - (k.s === "end" ? 0 : 1), off: offset(k) }; });
+  for (const k of [...points].sort((a, b) => a.reach - b.reach)) {
+    for (const axis of [0, 1, 2]) {
+      const v = k.off[axis];
+      if (!Number.isFinite(v) || off0(v)) continue;
+      // Alt fram til siste felles del med et punkt som stemmer i denne aksen, er bekreftet.
+      let from = 0;
+      points.forEach((p) => {
+        if (!Number.isFinite(p.off[axis]) || !off0(p.off[axis])) return;
+        let n = 0;
+        while (n < p.reach && n < k.reach && p.route[n] === k.route[n]) n++;
+        from = Math.max(from, n);
+      });
+      if (k.route[0] !== ref.c && from === 0) continue;
+      const stretch = k.route.slice(from, k.reach);
+      const extent = (c) => Math.abs(c[`end_${AXES[axis]}`] - c[`start_${AXES[axis]}`]) > 1;
+      if (stretch.some((c) => extent(c) && (c.component !== "Pipe" || c._skew))) continue;
+      const runs = straightRuns(stretch, axis, Math.sign(v));
+      if (runs.length !== 1) continue;
+      const [{ pipes, tail }] = runs;
+      const blank = pipes.filter((c) => !(Number(c.length_mm) > 0));
+      const agrees = points.some((p) => p !== k && p.route.slice(0, p.reach).includes(pipes.at(-1)) && Number.isFinite(p.off[axis]) && off0(p.off[axis] - v));
+      if (blank.length > 1 || (!blank.length && !agrees)) continue;
+      return { by: Math.abs(v), pipe: blank[0] || pipes.at(-1), blank: blank.length === 1, tail, next: k.route[k.route.indexOf(tail) + 1] || null };
+    }
+  }
+  return null;
+}
+
+function applyFix(items, { by, pipe, blank, tail, next }) {
+  const reason = `${by} mm er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Kontroller`;
+  if (blank || !next) {
+    return items.map((c) => {
+      if (String(c.id) !== String(pipe.id)) return c;
+      const { _needsLengthReview: _n, _missingLength: _m, ...rest } = c;
+      return { ...flag(rest, reason), length_mm: (Number(c.length_mm) || 0) + by, dimension_text: null, _lengthSource: "coordinates" };
+    });
+  }
+  const ids = new Set(items.map((c) => String(c.id)));
+  let id = `${pipe.id}k`;
+  while (ids.has(id)) id += "'";
+  const extra = flag({ id, connects_from: String(tail.id), component: "Pipe", size_dn_nps: pipe.size_dn_nps, direction: pipe.direction, length_mm: by, dimension_text: null, _lengthSource: "coordinates" }, reason);
+  const out = items.map((c) => (String(c.id) === String(next.id) ? { ...c, connects_from: id } : c));
+  out.splice(out.findIndex((c) => String(c.id) === String(tail.id)) + 1, 0, extra);
+  return out;
+}
+
+function closeRuns(start, endpoints) {
+  let items = start, placed = placeRoute(items);
+  for (let n = 0; n < 12; n++) {
+    const fix = nextFix(placed, endpoints);
+    if (!fix) break;
+    items = applyFix(items, fix);
+    placed = placeRoute(items);
+  }
+  const { known, ref, offset } = controlPoints(placed, endpoints);
+  const open = ref ? known.reduce((n, k) => n + offset(k).filter((v) => Number.isFinite(v) && !off0(v)).length, 0) : 0;
+  return { items, open };
+}
+
+/** Alle måter de to tallene i det skraverte feltet kan ligge på. */
+function skewChoices(skew) {
+  const read = Object.entries(skew).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k.toUpperCase(), Number(v)]);
+  if (read.length !== 2) return [];
+  const seen = new Map(), [[, a], [, b]] = read;
+  for (const i of [0, 1, 2]) for (const j of [0, 1, 2]) if (i !== j) for (const s of SIDES[i]) for (const t of SIDES[j]) {
+    const legs = [[s, a], [t, b]].sort((x, y) => (x[0] < y[0] ? -1 : 1));
+    seen.set(JSON.stringify(legs), { skew: Object.fromEntries(legs), changed: legs.filter(([k, v]) => !read.some(([rk, rv]) => rk === k && rv === v)).length });
+  }
+  return [...seen.values()].sort((x, y) => x.changed - y.changed);
+}
+
+/** Bendene rundt et skrått rør får retning fra naborørene. Selve det skrå røret styres av `skew`. */
+export function closeRoute(source, endpoints) {
+  if (!Array.isArray(endpoints) || !endpoints.length) return source;
+  const items = expandMeasures(source);
+  const plain = closeRuns(items, endpoints);
+  const tilted = items.filter((c) => c._skew);
+  const result = (r) => (r.items === items ? source : r.items);
+  if (!plain.open || !tilted.length || tilted.length > 4) return result(plain);
+
+  const turn = (list, id, skew) => list.map((c) => { if (String(c.id) !== id) return c; const { _skew: _s, ...rest } = c; return { ...rest, skew }; });
+  const options = tilted.map((c) => {
+    const id = String(c.id);
+    const byId = new Map(items.map((x) => [String(x.id), x]));
+    const ends = [byId.get(String(c.connects_from)), ...items.filter((x) => String(x.connects_from) === id)].filter((x) => x?.component === "Bend").map((x) => String(x.id));
+    // Bare retninger som gir ekte bend i begge ender.
+    return skewChoices(c.skew).filter(({ skew }) => { const { oddBends } = checkStructure(placeRoute(turn(items, id, skew))); return !ends.some((b) => oddBends.includes(b)); }).map((o) => ({ ...o, id }));
+  });
+  if (options.some((o) => !o.length) || options.reduce((n, o) => n * o.length, 1) > 600) return result(plain);
+
+  let best = [];
+  const visit = (i, list, changed, picked) => {
+    if (i === options.length) {
+      const r = closeRuns(list, endpoints), rank = r.open * 100 + changed;
+      if (!best.length || rank < best[0].rank) best = [{ ...r, rank, picked }];
+      else if (rank === best[0].rank) best.push({ ...r, rank, picked });
+      return;
+    }
+    options[i].forEach((o) => visit(i + 1, o.changed ? turn(list, o.id, o.skew) : list, changed + o.changed, o.changed ? [...picked, o] : picked));
+  };
+  visit(0, items, 0, []);
+  if (best.length !== 1 || best[0].open >= plain.open) return result(plain);
+  const turned = new Map(best[0].picked.map((o) => [o.id, o.skew]));
+  return best[0].items.map((c) => (turned.has(String(c.id)) ? { ...flag(c, `Retningen er regnet ut fra koordinatene: ${Object.entries(turned.get(String(c.id))).map(([k, v]) => `${k} ${v}`).join(" og ")}. Kontroller`), _computedSkew: true } : c));
+}

@@ -1,3 +1,4 @@
+import { closeRoute, withInchSizes } from "./closure.js";
 import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
@@ -162,6 +163,7 @@ export function isBetterRun(first, second) {
 }
 
 const markChanges = (before, after) => after.map((c) => {
+  if (c._lengthSource === "coordinates") return c; // har sin egen forklaring
   const old = before.find((x) => String(x.id) === String(c.id) && x.component === c.component);
   if (old && (old.length_mm ?? null) === (c.length_mm ?? null)) return c;
   const what = old ? `Lengden er endret fra ${old.length_mm ?? "ukjent"} til ${c.length_mm ?? "ukjent"}` : "Delen ble lagt til";
@@ -178,7 +180,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem);
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed, facts.dimensions);
-    const base = sanitizeRouteGeometry(dims.items, lom);
+    const base = closeRoute(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), answer.json?.endpoints); // [FASE 5-FIKS]
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg);
@@ -225,7 +227,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
         // Uten kjent forgjenger vet vi ikke hvor delen sitter – da legges den ikke inn.
         .filter((c) => known.has(String(c.connects_from ?? "").replace("BRANCH:", "")))
         .map((c, i) => ({ ...c, id: String(maxId + i + 1), confidence: Math.min(c.confidence || 0.5, 0.5), _needsReview: true, _reviewReasons: ["Funnet i ekstra søk etter manglende deler"] }));
-      if (extra.length) result = mergeSafely(lom, sanitizeRouteGeometry([...dims.items.map((c, i) => ({ ...c, id: base[i].id })), ...extra], lom), origin);
+      if (extra.length) result = mergeSafely(lom, [...base, ...sanitizeRouteGeometry(extra, lom).map((c, i) => ({ ...c, connects_from: extra[i].connects_from }))], origin);
     } catch (err) {
       console.warn("Ekstra søk feilet, beholder første resultat:", err);
     }

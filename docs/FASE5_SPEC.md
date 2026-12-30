@@ -203,3 +203,15 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 ## 5y Zoom mot musepekeren (frossen fil, godkjent av bruker)
 - `Viewer3D.jsx`: kun `zoomToCursor` på OrbitControls. Ingenting annet i filen endres.
 - PASS: rulling over en ende langt fra midten bringer kameraet dit, og visningen starter og nullstilles som før.
+
+## 5z Regn ut manglende mål fra koordinatene når bare ett svar er mulig
+- Gjelder bare AI-lest rute med koordinater på tegningen. Koden gjetter aldri: finnes det mer enn ett mulig svar, skjer ingenting.
+- Rett strekk: mangler det lengde i én akse mellom to kontrollerte punkter, og bare ett rett rør går den veien, legges
+  differansen til. Kravet er at røret sto uten mål, eller at enda et kontrollpunkt bak røret viser samme differanse.
+  Aldri når en ventil, flens eller et skrått rør har utstrekning i samme akse på strekket. Bare tillegg, aldri fratrekk.
+- Skrått rør: tallene beholdes, men retningene prøves mot koordinatene. Bendene i begge ender må bli 45 eller 90 grader. Endres
+  bare hvis én løsning gir færrest avvik, og færre enn AI-ens lesing (ved likhet: færrest endrede sider).
+- Alt som er regnet ut, har `_lengthSource: "coordinates"` eller `_computedSkew`, flagges i tabellen og meldes over modellen.
+- Størrelse uten tommetegn («3x3», «3x1/2») tolkes som tommer når første tall er samme rør som delen henger på.
+- PASS: manglende mål på rette strekk og feil skråretning finnes på konstruerte ruter, flertydige avvik står urørt, én feil
+  høyde på tegningen flytter ingenting.

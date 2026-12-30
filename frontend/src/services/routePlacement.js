@@ -4,10 +4,10 @@ import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils.js";
 /* [FASE 5-FIKS] Plasserer AI-ruten med målene som er lest fra tegningen. */
 const THIN = new Set(["Flange", "Spectacle Blind", "Drip Ring"]);
 const IN_LINE = new Set(["Valve", "Reducer", "Nipple", ...THIN]);
-const TOLERANCE_MM = 30; // pakninger og avrunding
+export const TOLERANCE_MM = 30; // pakninger og avrunding
 const dirOf = (c) => String(c.direction || "").trim().toUpperCase();
 const isRead = (c) => c._lengthSource === "AI_vision" && Number(c.length_mm) > 0;
-const flag = (c, reason) => ({ ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
+const flag = (c, reason) => (c._reviewReasons?.includes(reason) ? c : { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
 
 /** Fall «1:100» som høydeendring per mm. Bare vannrette deler har fall. */
 function slopeOf(c) {
@@ -54,7 +54,7 @@ export function expandMeasures(source) {
     const before = offset(from, seen.add(c));
     return before === null ? null : before + own;
   };
-  const items = source.map((c) => withSkew(c.component === "Support" ? { ...c, offset_mm: offset(c) } : c));
+  const items = source.map((c) => withSkew(c.component === "Support" ? { ...c, offset_mm: offset(c), offset_from: null } : c));
   const out = items.map((c) => ({ ...c }));
   const find = (ref) => { const id = String(ref ?? "").replace("BRANCH:", ""); return out.find((c) => String(c.id) === id); };
   const ids = new Set(out.map((c) => String(c.id)));
@@ -177,7 +177,7 @@ export function staleNotes(notes = []) {
 }
 
 /** Delene fra starten av ruten og fram til c. */
-function pathFinder(components) {
+export function pathFinder(components) {
   const byId = new Map(components.map((c) => [String(c.id), c]));
   return (c) => {
     const out = [];
@@ -195,8 +195,8 @@ function locate(path, failing, good, ref) {
   return tees ? `etter T-stykke nr. ${tees} regnet fra start` : "";
 }
 
-/** Koordinatene på tegningen er en uavhengig kontroll av alle målene. Avvik varsles, ingenting flyttes. */
-export function checkEndpoints(components, endpoints) {
+/** Punktene med koordinater på tegningen, og hvor langt modellen er fra dem. Uten et helt punkt finnes det ikke noe utgangspunkt. */
+export function controlPoints(components, endpoints) {
   const num = (v) => (v === null || v === undefined || v === "" ? NaN : Number(String(v).replace(/\s/g, "")));
   const known = (Array.isArray(endpoints) ? endpoints : []).flatMap((e) => {
     const c = components.find((x) => String(x.id) === String(e?.component_id));
@@ -208,10 +208,17 @@ export function checkEndpoints(components, endpoints) {
   });
   // Bare høyden kan være oppgitt, f.eks. ved et bend. Utgangspunktet må ha alle tre.
   const full = (k) => k.real.every((v) => Number.isFinite(v));
-  const ref = known.find(full), rest = ref ? known.filter((k) => k !== ref) : [];
+  const ref = known.find(full);
+  const offset = ({ real, model }) => real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
+  return { known, ref, full, offset };
+}
+
+/** Koordinatene på tegningen er en uavhengig kontroll av alle målene. Avvik varsles, ingenting flyttes. */
+export function checkEndpoints(components, endpoints) {
+  const { known, ref, full, offset } = controlPoints(components, endpoints);
+  const rest = ref ? known.filter((k) => k !== ref) : [];
   const hints = [];
   const path = pathFinder(components);
-  const offset = ({ real, model }) => real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
   const checks = rest.map((k) => {
     // [FASE 5-FIKS] Regnes fra forrige punkt på ruten, så samme feil ikke meldes på nytt for hvert punkt etter den.
     const route = path(k.c), off = offset(k);
@@ -293,7 +300,7 @@ export function checkStructure(components, rows = []) {
     notes.push(`Modellen har ${drawn} bend på 45°, men materiallisten har ${listed}.`);
     hints.push(`Materiallisten har ${listed} bend på 45°, men retningene dine gir ${drawn}. Sjekk "skew" på de skrå rørene.`);
   }
-  return { notes, hints, components: components.map((c) => (reasons.has(c) ? flag(c, reasons.get(c)) : c)) };
+  return { notes, hints, oddBends: odd.map(({ c }) => String(c.id)), components: components.map((c) => (reasons.has(c) ? flag(c, reasons.get(c)) : c)) };
 }
 
 /** Alle meldinger om målene i en AI-lest rute, regnet ut fra delene slik de står nå. */
@@ -302,11 +309,14 @@ export function routeNotes(all, endpoints, rows = []) {
   const ends = checkEndpoints(components, endpoints);
   const count = (test) => components.filter(test).length;
   const legs = count((c) => c._missingLeg), guessed = count((c) => c._estimatedLength);
+  const computed = count((c) => c._lengthSource === "coordinates"), turned = count((c) => c._computedSkew);
   const loose = count((c) => c._unplaced);
   const blank = count((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0));
   return { components, notes: [
     ...ends.notes,
     ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []),
+    ...(computed ? [`${computed} rørlengde${computed === 1 ? "" : "r"} er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Se radene merket i tabellen.`] : []),
+    ...(turned ? [`${turned} skrå rør har fått retningen regnet ut fra koordinatene. Se radene merket i tabellen.`] : []),
     ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
     ...structure,
     ...(loose ? [`${loose} ${loose === 1 ? "støtte mangler" : "støtter mangler"} mål, så plasseringen er usikker. Rørene påvirkes ikke.`] : []),
