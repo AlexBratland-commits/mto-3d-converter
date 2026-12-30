@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { readDrawingFile, readDrawingRoute } from "../services/drawingFiles";
+import { mergePages, mergeRows } from "../services/reupload";
 import { RouteError } from "../services/isoRoute";
 import { renderRegions, renderThumbnail, REGIONS } from "../services/drawingRaster";
 import { withInsulation } from "../services/insulation";
@@ -86,15 +87,16 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
     if (!found.length) return;
 
     const keys = new Set(found.map((p) => p.key));
-    const names = new Set(found.map((p) => p.fileName));
-    const rows = found.flatMap((p) => (p.mto || []).map((r) => ({ ...r, source_page: p.key, source_page_label: p.label })));
-    onPages((prev) => [...prev.filter((p) => !names.has(p.fileName)), ...found.map(({ mto: _mto, ...p }) => p)]);
-    onRows((prev) => [...prev.filter((r) => ![...names].some((n) => r.source_page?.startsWith(`${n}#`))), ...rows]);
+    const rows = found.flatMap((p) => p.mto || []);
+    const kept = found.filter((p) => !p.mto?.length && rowsFor(p.key).length);
+    onPages((prev) => mergePages(prev, found)); // [FASE 5-FIKS]
+    onRows((prev) => mergeRows(prev, found));
     setThumbs((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !keys.has(k))));
     const isos = found.filter((p) => p.kind === "PIPING_ISO");
     setSelected((s) => new Set([...s, ...isos.map((p) => p.key)]));
     setActiveKey(isos[0]?.key ?? null);
     if (rows.length) notify(`${rows.length} MTO-rader lest direkte fra PDF-en, uten AI.`, "ok");
+    if (kept.length) notify("Listen du har fra før, er beholdt. Les på nytt hvis tegningen er endret.", "ok");
   };
 
   const requireKey = () => { if (apiKey) return true; onNeedKey(); notify("Legg inn OpenRouter-nøkkelen for å bruke AI.", "warn"); return false; };

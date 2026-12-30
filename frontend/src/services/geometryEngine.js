@@ -38,6 +38,7 @@ export function normalizeComponentName(name) {
   const n = (name || '').toUpperCase().replace(/\s+/g, ' ');
 
   if (n.includes('ELBOW') || n.includes('BEND') || n.includes('ELB ')) return 'Bend';
+  if (n === 'BLINDNAV') return 'Blindnav'; // [FASE 5-FIKS] endenav, ikke blindflens
   if (n.includes('SPECT') || n.includes('BLIND')) return 'Spectacle Blind';
   if (n.includes('FLANGE') || n.includes('FLG')) return 'Flange';
 

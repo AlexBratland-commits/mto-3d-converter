@@ -101,7 +101,7 @@ export const mergeAndCalculate = (lomItems, routeItems, originPoint) => {
 export function modelledItems(items = []) {
   return items.filter((i) => {
     const type = normalizeComponentName(i.component);
-    return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB"].includes(type) && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
+    return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB", "Blindnav"].includes(type) && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
   });
 }
 
@@ -198,7 +198,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const base = sanitizeRouteGeometry(dims.items, lom);
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
-    const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview);
+    const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg);
     return { ...answer, observed, dims, base, result, ends, guessed, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
   };
   let run = build(await ask(prompt, "MTO 3D - Rute"));
@@ -212,7 +212,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     if (run.truncated || !(run.ends.notes.length || (round === 1 ? run.guessed : pipesMissing(run)).length)) break;
     onProgress("Noe stemmer ikke. AI ser på de stedene en gang til");
     try {
-      const findings = [...run.ends.hints, ...run.guessed.map((c) => `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
+      const findings = [...run.ends.hints, ...run.guessed.map((c) => (c._missingLeg ? `Målet fra hjørnet av bendet fram til del ${c.id} (${c.component} ${c.size_dn_nps}) mangler. Er det på tegningen, er det et eget rør etter bendet.` : `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`)), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
       const next = build(await ask(prompt + getReviewPrompt(run.observed, findings), "MTO 3D - Kontroll"));
       if (!next || !isBetterRun(run, next)) break;
       run = next;
@@ -252,7 +252,8 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   diagnostics.extraIssues = withoutJoints(diagnostics.extraIssues, lomItems);
   const guessed = components.filter((c) => c._estimatedLength).length;
   const blank = components.filter((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0)).length;
-  diagnostics.drawingNotes = [...ends.notes, ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
+  const legs = components.filter((c) => c._missingLeg).length;
+  diagnostics.drawingNotes = [...ends.notes, ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []), ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
     ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
     ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."])];
   if (!diagnostics.lomIssues.length && !diagnostics.extraIssues.length && !diagnostics.continuityIssues.length) diagnostics.reconciliationStatus = "safe";

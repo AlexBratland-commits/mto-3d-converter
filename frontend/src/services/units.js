@@ -108,7 +108,7 @@ export function buildUnits(rows = [], pages = []) {
   // [FASE 5-FIKS] «…-F48» peker på pos 48. Et nav er ikke en egen enhet, men kunden kan ha merket det som flens.
   const fromPosition = (page, u) => {
     const pos = u.type === "Flens" ? (u.tag.match(/-F(\d+)$/i) || [])[1] : null;
-    const row = pos && rows.find((r) => r.source_page === page.key && /^hub$/i.test(r.component || "") && String(r.item_no).split(/[\s,]+/).includes(pos));
+    const row = pos && rows.find((r) => r.source_page === page.key && /^(hub|blindnav)$/i.test(r.component || "") && String(r.item_no).split(/[\s,]+/).includes(pos));
     return row ? { position: pos, size: row.size_dn_nps || null, od_mm: getPipeDimensions(row.size_dn_nps)?.od_mm ?? null, rating: row.rating || null, material: row.material || null } : {};
   };
 

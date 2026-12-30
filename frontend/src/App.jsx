@@ -93,6 +93,15 @@ export default function App() {
   useEffect(() => { persist("aiComponents", components); }, [components, persist]);
   useEffect(() => { persist("diagnostics", { ...diagnostics, resultLom }); }, [diagnostics, resultLom, persist]);
 
+  // [FASE 5-FIKS] Uten prosjekt blir alt borte når siden lastes på nytt. Da spør nettleseren først.
+  const unsaved = lomRows.length > 0 || !!components;
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    const warn = (e) => { if (!getActiveProjectId()) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
+
   const changeSetting = (key, value) => {
     setSettings((s) => ({ ...s, [key]: value }));
     localStorage.setItem(`mto3d_${SETTING_STORAGE[key]}`, String(value));

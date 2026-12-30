@@ -142,3 +142,12 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Røret som deles av en støtte, står rett etter hverandre i tabellen.
 - PASS: manglende stykke etter T nr. 2 meldes der, tredje kall bare når andre hjalp, lengdeprosent 100 for et rør med
   T-stykker der alt er riktig, og uendret prosent for ruter lest direkte fra PDF eller PCF.
+
+## 5s Ikke mist arbeid, støttenumre og blindnav, små grener
+- Lastes samme fil opp igjen, beholdes AI-lest liste og prosessdata når siden ikke har egen tekst. Bruker får beskjed om det.
+- Nettleseren advarer før siden lukkes når noe er lest og ikke noe prosjekt er åpent.
+- Støttens nummer i kodekolonnen leses som tag. Varekoder er ikke tagger. «BL HUB» blir Blindnav, og etterlyses som nav ikke i 3D.
+- Ruten kan inneholde Nipple, Plug og Hose Coupling. Et mål etter hjørnet av et bend er et eget rørstykke.
+- Har bendet eget mål inn mot hjørnet, og neste del er en ventil, reduksjon eller nippel, mangler målet ut fra hjørnet: flagges.
+- PASS: liste og prosessdata overlever ny opplasting i nettleseren, lukkevarsel bare uten prosjekt, tag på støtte gir én enhet
+  med det nummeret, manglende mål etter bend meldes og er borte når målet er med.

@@ -14,7 +14,7 @@ Hvis ingen data: {"components": []}
 {
   "id": "1",
   "connects_from": "START | <forrige id> | BRANCH:<parent_id>",
-  "component": "Pipe | Elbow | Tee | Reducer | Olet | Flange | Valve | PSV | Support | DeckPenetration | Instrument",
+  "component": "Pipe | Elbow | Tee | Reducer | Olet | Flange | Valve | PSV | Nipple | Plug | Hose Coupling | Support | DeckPenetration | Instrument",
   "size_dn_nps": "<FULL størrelse med x>",
   "direction": "N|S|E|W|UP|DOWN|E-to-N|N-to-UP",
   "length_mm": <tall eller null>,
@@ -38,6 +38,8 @@ For Valve, Flange og Reducer:
 - Har delen egen dimensjonslinje, les den på samme måte og fyll ut "dimension_text" og "length_mm". Ellers null.
 - Går et mål fra hjørnet av en bend til en flens uten rør imellom, hører målet til flensen.
 - Er det siste stykket inn mot hjørnet av en bend målt for seg (fra sveis til hjørne), legg det tallet på bendet: "dimension_text" og "length_mm". Ikke legg det til i røret.
+- Er stykket UT av hjørnet også målt for seg (fra hjørne til sveis), er det en egen Pipe etter bendet, med ny retning, også når en ventil kommer rett etter.
+- Følg små grener helt ut til siste del: nippel, slangekobling, plugg eller instrument.
 - Support: Går et eget mål fra starten av røret til støtten, legg det i "offset_mm" på støtten. Røret beholder hele sitt eget mål. Ikke del røret og ikke regn ut resten. Ellers null.
 - Står det "FALL 1:100" e.l. langs et rør: "fall": "1:100", og "fall_direction": "with" hvis det faller i rørets "direction", ellers "against". Ellers null.
 - Olet og Tee: "length_mm" er alltid null. Målet til grenpunktet hører til røret.
@@ -120,7 +122,7 @@ REGLER:
 - Tittelfelt: verdi og etikett står i samme rute. Etiketten står over eller til venstre, men i små ruter for Sheet, Rev., Scale og Area Code kan den stå UNDER verdien. Ta aldri en verdi fra naboruten. Finner du ikke etiketten: null.
 - DES. PRESS. → design_pressure_barg (av "FV/200" brukes 200). TEST PRESS. → test_pressure_barg. DES. TEMP. min/max → min_temp_c og max_temp_c. OP. TEMP. → operating_temp_c. PIPE CLASSES → piping_class. INS. CLASSES/THK. → insulation_class og insulation_thickness_mm. PIPING INSULATION → insulation_spec. PROTECTIVE COATING → surface_spec. PAINT CODE → paint_system. HEAT TR. → heat_trace. LINE NO. → line_no. Drawing No. → document_no. Rev. → revision (ikke arkformatet, som A3).
 - "item_no": alle posisjonsnumrene i raden, f.eks. "11 12".
-- "tag": ventil- eller instrumentnummer når det står i raden, ellers null.
+- "tag": ventil-, instrument- eller støttenummer når det står i raden, også når det står i kodekolonnen (EMC / IDENT) på en støtterad, f.eks. PS-X1-0001/A. Varekoder som PIP000011 eller PC-SHW4300 er ALDRI tag. Ellers null.
 - "temperature_raw": temperaturfeltet ordrett med etikett.
 - Isolasjonsfelt som "7F/35mm" betyr klasse 7F og tykkelse 35.
 - "length_mm" gjelder KUN PIPE. "1480MM" → 1480, "3.0M" → 3000. Multipliser ALDRI med antall. Er du usikker på om tallet er total eller per stykk, sett i tillegg "length_ambiguous": true.

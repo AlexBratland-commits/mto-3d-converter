@@ -42,7 +42,7 @@ export function expandMeasures(items) {
     b._lengthSource = "bend_zero_length";
     if (!turn || Number(b.dimension_text) !== len || !find(b.connects_from)) return;
     const before = pipeBefore(b);
-    const leg = { id: newId(`${b.id}a`), connects_from: b.connects_from, component: "Pipe", size_dn_nps: b.size_dn_nps, direction: turn[0], length_mm: len, dimension_text: b.dimension_text, _lengthSource: "AI_vision", ...(before ? { fall: before.fall, fall_direction: before.fall_direction } : {}) };
+    const leg = { id: newId(`${b.id}a`), connects_from: b.connects_from, component: "Pipe", size_dn_nps: b.size_dn_nps, direction: turn[0], length_mm: len, dimension_text: b.dimension_text, _lengthSource: "AI_vision", _bendLeg: true, ...(before ? { fall: before.fall, fall_direction: before.fall_direction } : {}) };
     b.connects_from = leg.id;
     b.dimension_text = null;
     out.splice(out.indexOf(b), 0, leg);
@@ -96,6 +96,12 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
       }
     }
     byId.set(id, { ...flag(c, `Lengden er ikke lest fra tegningen. Modellen bruker standardmålet ${size} mm`), _estimatedLength: true });
+  });
+
+  // Er bendet målt inn mot hjørnet, er det også et stykke ut av det. Uten rør imellom er det ikke lest.
+  byId.forEach((c, id) => {
+    const bend = byId.get(parentOf(c)), before = bend?.component === "Bend" ? byId.get(parentOf(bend)) : null;
+    if (before?._bendLeg && ["Valve", "Reducer", "Nipple"].includes(c.component)) byId.set(id, { ...flag(c, "Målet fra hjørnet av bendet til denne delen er ikke lest"), _missingLeg: true });
   });
 
   const placed = new Map();
@@ -161,7 +167,7 @@ export function checkEndpoints(components, endpoints) {
 /** Klemme og nav tegnes med flenssymbol. De er i materiallisten, bare under et annet navn. */
 export function withoutJoints(extraIssues, rows) {
   const joints = new Map();
-  rows.filter((r) => /^(kobling|hub)$/i.test(r.component || "")).forEach((r) => {
+  rows.filter((r) => /^(kobling|hub|blindnav)$/i.test(r.component || "")).forEach((r) => {
     const k = canonicalSizeKey(r.size_dn_nps);
     joints.set(k, (joints.get(k) || 0) + (Number(r.quantity) || 1));
   });

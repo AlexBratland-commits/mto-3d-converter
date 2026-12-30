@@ -60,6 +60,7 @@ const TYPE_RULES = [
   [/\bNIP(?:PLE)?\b/i, "Nipple"],
   [/^GSK\b|^GASKET|^RTJ\b|SEAL RING/i, "Gasket"],
   [/\bMEJ\b.*\bCLAMP\b/i, "Kobling"],
+  [/\bBL(?:IND)?\s+HUB\b/i, "Blindnav"],
   [/\bHUB\b/i, "Hub"],
   [/^STB\b|^[*x\d\s]*STUD|^BOLT/i, "Stud Bolt"],
   [/\bLOCK\b|INTERLOCK/i, "Lock"],
