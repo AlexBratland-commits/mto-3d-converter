@@ -1,4 +1,3 @@
-import Tesseract from "tesseract.js";
 import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
@@ -152,22 +151,6 @@ function mergeSafely(lomItems, items, origin) {
 
 // Uten MTO finnes det ingenting å avvike fra. Da er «ikke i MTO» ikke et funn.
 const splitResult = ({ components, usedGraphSchema: _u, ...diagnostics }, lom) => ({ components, diagnostics: lom.length ? diagnostics : { ...diagnostics, extraIssues: [] } });
-
-const OCR_TIMEOUT_MS = 30000;
-
-export async function runOCR(image, onProgress = () => {}) {
-  // [FASE 5-FIKS] OCR er bare støtte for AI-en. Er den treg eller sperret i nettverket, går vi videre uten.
-  let timer, done = false;
-  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve(null), OCR_TIMEOUT_MS); });
-  const read = Tesseract.recognize(image, "eng", {
-    logger: (m) => { if (!done && m.status === "recognizing text") onProgress(`OCR ${Math.round(m.progress * 100)} %`); },
-    errorHandler: () => {},
-  }).catch((err) => { console.warn("OCR feilet, fortsetter uten:", err); return null; });
-  const result = await Promise.race([read, limit]);
-  done = true;
-  clearTimeout(timer);
-  return result?.data.text || "";
-}
 
 const coordinatesOf = (run) => JSON.stringify((run.json?.endpoints || []).map((e) => [e?.east, e?.north, e?.el].map(Number).join()).sort());
 

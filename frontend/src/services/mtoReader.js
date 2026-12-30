@@ -2,6 +2,7 @@ import { callVision, extractList } from "./aiClient.js";
 import { getMtoReadPrompt } from "./aiPrompts.js";
 import { normalizeSizeToDN, sanitizeMTOData } from "./parseUtils.js";
 import { checkRows } from "./rowChecks.js";
+import { checkWithOcr } from "./ocrCheck.js";
 import { PROCESS_FIELDS } from "./pdfTextLayer.js";
 
 /* ================================================================
@@ -102,7 +103,18 @@ async function readOnce(options, images) {
   return { rows, struck: all.filter((r) => r.struck === true).flatMap(positions), process: processFrom(json, text), truncated };
 }
 
-export async function readMtoWithAI({ images, doubleRead = true, ...options }) {
+/** ocr: løfte om OCR-tekst av materiallisten. Uten den leses listen som før. */
+export async function readMtoWithAI({ ocr = null, ...options }) {
+  const { struck, ...read } = await readList(options);
+  if (!ocr) return read;
+  const { rows, confirmed, trusted, missing } = checkWithOcr(read.rows, await ocr, struck);
+  const warnings = [...read.warnings];
+  if (!trusted) warnings.push("OCR klarte ikke å kontrollere listen på denne tegningen. Se over tallene selv.");
+  if (missing.length) warnings.push(`OCR ser ${missing.length === 1 ? "en rad" : `${missing.length} rader`} som ikke er i listen: ${missing.slice(0, 3).join("; ")}.`);
+  return { ...read, rows, warnings, ocr: { confirmed, trusted } };
+}
+
+async function readList({ images, doubleRead = true, ...options }) {
   const settled = await Promise.allSettled([readOnce(options, images), ...(doubleRead ? [readOnce(options, images)] : [])]);
   const ok = settled.filter((s) => s.status === "fulfilled").map((s) => s.value);
   if (!ok.length) throw settled[0].reason;
@@ -110,7 +122,7 @@ export async function readMtoWithAI({ images, doubleRead = true, ...options }) {
   if (ok.some((r) => r.truncated)) warnings.push("Svaret fra modellen ble kuttet. Rader kan mangle.");
   const struck = [...new Set(ok.flatMap((r) => r.struck))].sort((a, b) => a - b);
   if (struck.length) warnings.push(`Strøket over på tegningen og ikke tatt med: pos ${struck.join(", ")}.`);
-  if (ok.length === 2) return { rows: checkSequence(reconcileReads(ok[0].rows, ok[1].rows), struck), process: reconcileProcess(ok[0].process, ok[1].process), warnings };
+  if (ok.length === 2) return { rows: checkSequence(reconcileReads(ok[0].rows, ok[1].rows), struck), process: reconcileProcess(ok[0].process, ok[1].process), warnings, struck };
   if (doubleRead) warnings.push("Bare én av to lesninger lyktes, så tallene er ikke kryssjekket.");
-  return { rows: checkSequence(ok[0].rows, struck), process: reconcileProcess(ok[0].process, null), warnings };
+  return { rows: checkSequence(ok[0].rows, struck), process: reconcileProcess(ok[0].process, null), warnings, struck };
 }

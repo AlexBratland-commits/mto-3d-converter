@@ -26,10 +26,35 @@ function pdfDecoders() {
   }
 }
 
+// [FASE 5-FIKS] OCR-motoren og språkfilen følger med appen, så kundens nettverk ikke kan sperre dem.
+function ocrFiles() {
+  const pkg = (name) => dirname(createRequire(import.meta.url).resolve(`${name}/package.json`))
+  const files = new Map([
+    ['worker.min.js', join(pkg('tesseract.js'), 'dist/worker.min.js')],
+    ['eng.traineddata.gz', join(pkg('@tesseract.js-data/eng'), '4.0.0_best_int/eng.traineddata.gz')],
+    ...['', '-simd', '-relaxedsimd'].map((v) => [`tesseract-core${v}-lstm.wasm.js`, join(pkg('tesseract.js-core'), `tesseract-core${v}-lstm.wasm.js`)]),
+  ])
+  return {
+    name: 'ocr-files',
+    configureServer(server) {
+      server.middlewares.use('/ocr/', (req, res, next) => {
+        const file = files.get(req.url.split('?')[0].replace(/^\//, ''))
+        if (!file) return next()
+        res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : 'application/octet-stream')
+        res.end(readFileSync(file))
+      })
+    },
+    generateBundle() {
+      files.forEach((file, name) => this.emitFile({ type: 'asset', fileName: `ocr/${name}`, source: readFileSync(file) }))
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
     pdfDecoders(),
+    ocrFiles(),
   ],
 })

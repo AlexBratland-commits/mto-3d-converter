@@ -1,3 +1,4 @@
+import { ocrKey } from "../services/ocrCheck";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { getPipeDimensions } from "../services/parseUtils";
 
@@ -238,6 +239,7 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
                       ? <button type="button" className="btn btn-small btn-quiet-danger" onClick={() => deleteRow(i)} aria-label={`Slett rad ${i + 1}`}>Slett</button>
                       : why.length ? <span className="review" title={why.join("\n")}>{why[0]}{why.length > 1 && ` +${why.length - 1}`}</span>
                         : r._weightCheck ? <span className="tag tag-ok" title="Lengden stemmer med oppgitt vekt, OD og godstykkelse">Kontrollert</span>
+                          : r._ocrKey && r._ocrKey === ocrKey(r) ? <span className="tag tag-ok" title="OCR og AI leste samme antall og størrelse, uavhengig av hverandre">Kontrollert</span>
                           : r._doubleRead ? <span className="tag" title="AI leste det samme to ganger. Det er ikke en kontroll mot tegningen.">Lest likt</span> : null}
                   </td>
                 </tr>

@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { readDrawingFile, readDrawingRoute } from "../services/drawingFiles";
 import { mergePages, mergeRows } from "../services/reupload";
 import { RouteError } from "../services/isoRoute";
-import { renderRegions, renderThumbnail, REGIONS } from "../services/drawingRaster";
+import { renderRegion, renderRegions, renderThumbnail, REGIONS } from "../services/drawingRaster";
 import { withInsulation } from "../services/insulation";
-import { analyzeRoute, analyzePcf, runOCR } from "../services/analysis";
+import { analyzeRoute, analyzePcf } from "../services/analysis";
+import { ocrText } from "../services/ocr";
 import { readMtoWithAI } from "../services/mtoReader";
 import { parsePCFFile } from "../services/pcfImport";
 import { pcfToMto } from "../services/isogenPcf";
@@ -108,8 +109,10 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
     for (const [i, page] of pending.entries()) {
       setBusy(`Leser materialliste ${i + 1} av ${pending.length}`);
       try {
-        const images = await renderRegions(sources.current.get(page.key), REGIONS.mto);
-        const { rows, process, warnings } = await readMtoWithAI({ images, apiKey, model: settings.model, customStandards: settings.customStandards, doubleRead: settings.doubleRead });
+        const source = sources.current.get(page.key);
+        const images = await renderRegions(source, REGIONS.mto);
+        const ocr = renderRegion(source, REGIONS.ocr, 3200).then((c) => ocrText(c, { columns: true })).catch(() => ""); // [FASE 5-FIKS]
+        const { rows, process, warnings } = await readMtoWithAI({ images, ocr, apiKey, model: settings.model, customStandards: settings.customStandards, doubleRead: settings.doubleRead });
         const suspicious = new Map(validateMTOPlausibility(rows).map((w) => [String(w.item_no), w.årsak]));
         onRows((prev) => [...prev.filter((r) => r.source_page !== page.key), ...rows.map((r) => {
           const reason = suspicious.get(String(r.item_no));
@@ -167,7 +170,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       const images = await renderRegions(sources.current.get(active.key), REGIONS.drawing);
       let ocrTexts = [];
       if (settings.useOCR && !active.hasTextLayer) {
-        const text = await runOCR(images[0].dataUrl, setBusy);
+        const text = await ocrText(images[0].dataUrl, { onProgress: setBusy });
         if (text) ocrTexts = [{ fileName: active.label, text }];
       }
       const own = rowsFor(active.key);
@@ -261,7 +264,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
             <section className="panel">
               <h3>1. Les materialliste og prosessdata</h3>
               <p>{pending.length
-                ? `${pending.length} ${pending.length === 1 ? "valgt side mangler" : "valgte sider mangler"} tekst og må leses med AI.`
+                ? `${pending.length} ${pending.length === 1 ? "valgt side mangler" : "valgte sider mangler"} tekst og må leses med AI. OCR kontrollerer tallene samtidig, gratis.`
                 : "Alle valgte sider er lest direkte fra PDF-en."}</p>
               <label className="check"><input type="checkbox" checked={settings.doubleRead} onChange={(e) => onSetting("doubleRead", e.target.checked)} /><span>Les to ganger og flagg uenighet (dobbel kostnad)</span></label>
               <div className="actions">

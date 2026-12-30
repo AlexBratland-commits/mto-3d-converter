@@ -166,3 +166,14 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Kilden på raden blir `manual`, og varsler om lengden fjernes. Kontrollen mot koordinater, T-stykker og manglende mål
   regnes på nytt etter endringen.
 - PASS: ett feillest mål rettes i tabellen i nettleseren, enden flyttes, meldingen forsvinner, andre grener er uendret.
+
+## 5v OCR som uavhengig kontroll av materiallisten
+- OCR (tesseract.js) kjøres i nettleseren samtidig med AI på materiallisten. Motor og språkfil følger med appen.
+- Hver AI-rad pares med en OCR-linje etter beskrivelsen, i rekkefølge. Er både antall (lengde for rør) og størrelse likt,
+  merkes raden «Kontrollert». Er størrelsen lik og antallet ulikt, eller omvendt, flagges raden med begge tall.
+- Er linjen utydelig eller ikke funnet, skjer ingenting: raden er verken bekreftet eller flagget.
+- Under 60 % treff på arket: OCR er ikke til å stole på der. Ingen rader flagges, og brukeren får beskjed.
+- En tydelig OCR-linje som ingen AI-rad passer til, meldes som mulig manglende rad.
+- OCR retter aldri et tall. Endres raden etterpå, gjelder ikke merket lenger. Feiler OCR, går lesingen videre.
+- PASS: riktig liste gir ingen falske flagg på tre skannede ark, feil antall/størrelse og utelatt rad oppdages, og
+  kontrollen virker i nettleseren uten andre nettsider.

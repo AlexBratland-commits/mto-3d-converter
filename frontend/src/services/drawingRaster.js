@@ -19,6 +19,8 @@ export const REGIONS = {
     { label: "UTSNITT: tittelfelt, midtre del", x: 0.38, y: 0.78, w: 0.36, h: 0.22 },
     { label: "UTSNITT: tittelfelt, høyre del", x: 0.66, y: 0.76, w: 0.34, h: 0.24 },
   ],
+  // [FASE 5-FIKS] Hele listen i ett utsnitt til OCR, så hver rad blir én linje.
+  ocr: { x: 0.655, y: 0, w: 0.345, h: 0.8 },
   drawing: [
     { label: "OVERSIKT: hele tegneflaten", x: 0, y: 0, w: 0.7, h: 0.86 },
     { label: "ZOOM av samme tegning: øvre venstre", x: 0, y: 0, w: 0.39, h: 0.47 },

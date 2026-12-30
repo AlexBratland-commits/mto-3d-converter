@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { readMTOFile } from "../services/mtoFile";
+import { ocrText } from "../services/ocr";
 import { readMtoWithAI } from "../services/mtoReader";
 import { renderRegion } from "../services/drawingRaster";
 import { detectDuplicateRuns, sanitizeMTOData, validateMTOPlausibility } from "../services/parseUtils";
@@ -38,7 +39,7 @@ export default function LOMTabellUploader({ apiKey, settings, onNeedKey, onRows,
 
   const readImage = pick(async (file) => {
     const canvas = await renderRegion({ bitmap: await createImageBitmap(file) });
-    const { rows, warnings } = await readMtoWithAI({ images: [{ label: "", dataUrl: canvas.toDataURL("image/png") }], apiKey, model: settings.model, customStandards: settings.customStandards, doubleRead: settings.doubleRead });
+    const { rows, warnings } = await readMtoWithAI({ ocr: ocrText(canvas, { columns: true }), images: [{ label: "", dataUrl: canvas.toDataURL("image/png") }], apiKey, model: settings.model, customStandards: settings.customStandards, doubleRead: settings.doubleRead });
     warnings.forEach((w) => notify(w, "warn"));
     finish(rows, "bildet");
   });
