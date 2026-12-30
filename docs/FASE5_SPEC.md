@@ -132,3 +132,13 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
   Endrede mål flagges.
 - PASS: kuttet svar beholder prosessdata, hull i rekken flagges, andre forsøk som er dårligere forkastes, 399 rader
   fra tekstlaget uendret.
+
+## 5r Si hvor målet mangler
+- Stemmer en ende ikke, mens en annen ende på samme rute stemmer, oppgis T-stykket feilen ligger etter.
+- Rør uten lest mål nevnes for seg: de har null lengde i modellen, så delene etter dem står for tett.
+- Ble andre gjennomgang bedre, men endene eller et rør fortsatt er feil, får AI ett siste forsøk. Aldri flere enn to.
+- Lengdeprosenten legger til T-stykkenes byggemål (ASME B16.9), fordi tegningen måler tvers gjennom dem og MTO bare
+  teller kuttet rør. Gjelder bare T-stykker uten egen lengde i modellen og størrelser som finnes i standarden.
+- Røret som deles av en støtte, står rett etter hverandre i tabellen.
+- PASS: manglende stykke etter T nr. 2 meldes der, tredje kall bare når andre hjalp, lengdeprosent 100 for et rør med
+  T-stykker der alt er riktig, og uendret prosent for ruter lest direkte fra PDF eller PCF.

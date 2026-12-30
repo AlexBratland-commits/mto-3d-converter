@@ -182,7 +182,7 @@ const markChanges = (before, after) => after.map((c) => {
   const old = before.find((x) => String(x.id) === String(c.id) && x.component === c.component);
   if (old && (old.length_mm ?? null) === (c.length_mm ?? null)) return c;
   const what = old ? `Lengden er endret fra ${old.length_mm ?? "ukjent"} til ${c.length_mm ?? "ukjent"}` : "Delen ble lagt til";
-  return { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `${what} i andre gjennomgang. Kontroller mot tegningen`] };
+  return { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `${what} i ny gjennomgang. Kontroller mot tegningen`] };
 });
 
 /** AI finner topologien. Mål, plassering og avvik beregnes deterministisk. */
@@ -204,17 +204,26 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   let run = build(await ask(prompt, "MTO 3D - Rute"));
   if (!run) throw new Error("Modellen fant ingen komponenter på tegningen. Prøv en annen modell, eller kontroller at riktig side er valgt.");
 
-  // [FASE 5-FIKS] Går ikke tallene opp, får AI se én gang til. Koden avgjør om det ble bedre.
-  if (!run.truncated && (run.ends.notes.length || run.guessed.length)) {
+  // [FASE 5-FIKS] Går ikke tallene opp, får AI se på nytt, høyst to ganger. Koden avgjør om det ble bedre.
+  const first = run;
+  const pipesMissing = (r) => r.guessed.filter((c) => c.component === "Pipe");
+  for (let round = 1; round <= 2; round++) {
+    // Siste forsøk er bare for feil som flytter resten av modellen.
+    if (run.truncated || !(run.ends.notes.length || (round === 1 ? run.guessed : pipesMissing(run)).length)) break;
     onProgress("Noe stemmer ikke. AI ser på de stedene en gang til");
     try {
       const findings = [...run.ends.hints, ...run.guessed.map((c) => `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
-      const second = build(await ask(prompt + getReviewPrompt(run.observed, findings), "MTO 3D - Kontroll"));
-      if (second && isBetterRun(run, second)) run = { ...second, base: markChanges(run.base, second.base), second: true };
-      if (run.second) run.result = mergeSafely(lom, run.base, origin);
+      const next = build(await ask(prompt + getReviewPrompt(run.observed, findings), "MTO 3D - Kontroll"));
+      if (!next || !isBetterRun(run, next)) break;
+      run = next;
     } catch (err) {
-      console.warn("Andre gjennomgang feilet, beholder første resultat:", err);
+      console.warn("Ny gjennomgang feilet, beholder forrige resultat:", err);
+      break;
     }
+  }
+  if (run !== first) {
+    run = { ...run, base: markChanges(first.base, run.base), second: true };
+    run.result = mergeSafely(lom, run.base, origin);
   }
   const { truncated, dims, base, ends } = run;
   let { result } = run;
@@ -242,7 +251,9 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   // [FASE 5-FIKS]
   diagnostics.extraIssues = withoutJoints(diagnostics.extraIssues, lomItems);
   const guessed = components.filter((c) => c._estimatedLength).length;
-  diagnostics.drawingNotes = [...ends.notes, ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
+  const blank = components.filter((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0)).length;
+  diagnostics.drawingNotes = [...ends.notes, ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
+    ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
     ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."])];
   if (!diagnostics.lomIssues.length && !diagnostics.extraIssues.length && !diagnostics.continuityIssues.length) diagnostics.reconciliationStatus = "safe";
   if (truncated) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, "Svaret fra modellen ble kuttet. Komponenter kan mangle."];

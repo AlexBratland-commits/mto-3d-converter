@@ -43,7 +43,7 @@ For Valve, Flange og Reducer:
 - Olet og Tee: "length_mm" er alltid null. Målet til grenpunktet hører til røret.
 
 ═══ KOORDINATER ═══
-Står det koordinater (E, N, EL) ved endene av røret, skriv dem av i "endpoints" ved siden av "components":
+Står det koordinater (E, N, EL) ved endene av røret eller ved enden av en gren, skriv dem ALLE av i "endpoints" ved siden av "components":
 "endpoints": [{"component_id": "<id>", "at": "start|end", "east": <tall>, "north": <tall>, "el": <tall>}]
 Ta med ALLE ender. Begynn med starten av første rør. Kan du ikke lese dem: utelat dem. ALDRI gjett.
 

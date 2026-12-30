@@ -1,5 +1,8 @@
 import { normalizeComponentName, getVector } from "./geometryEngine.js";
-import { canonicalSizeKey, getPipeLengthAnomalies } from "./parseUtils.js";
+import { canonicalSizeKey, parsePrimaryDN, getPipeLengthAnomalies } from "./parseUtils.js";
+
+// ASME B16.9: senter til ende (mål C) for T-stykker, mm.
+const TEE_CENTRE_TO_END = { 25: 38, 40: 57, 50: 64, 80: 86, 100: 105, 150: 143, 200: 178, 250: 216, 300: 254 };
 
 // [FASE 1-FIKS] P1: MTO-admin-rader (fasteners, isolasjonsstrips) modelleres bevisst
 // ikke i 3D (se buildExpectedCountsChecklist) og skal derfor ikke telle i komponent-nevneren.
@@ -74,6 +77,14 @@ export function scoreExtraction(components, lomItems, continuityIssues, topology
     if (!(len > 0)) return;
     const k = canonicalSizeKey(c.size_dn_nps);
     gotLenSum[k] = (gotLenSum[k] || 0) + len;
+  });
+
+  // [FASE 5-FIKS] Målene på tegningen går tvers gjennom T-stykkene, men MTO teller bare kuttet rør.
+  // Har T-stykket ingen egen lengde i modellen, ligger byggemålet i rørlengden og må med på begge sider.
+  components.forEach((c) => {
+    if (normalizeComponentName(c.component) !== "Tee" || c._lengthSource !== "marker") return;
+    const k = canonicalSizeKey(c.size_dn_nps);
+    if (lomLenSum[k]) lomLenSum[k] += 2 * (TEE_CENTRE_TO_END[parsePrimaryDN(c.size_dn_nps)] || 0);
   });
 
   const lomSizes = Object.keys(lomLenSum);

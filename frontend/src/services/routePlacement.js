@@ -32,7 +32,8 @@ export function expandMeasures(items) {
     out.forEach((c) => { if (c !== s && c !== pipe && [String(pipe.id), String(s.id)].includes(String(c.connects_from))) c.connects_from = rest.id; });
     pipe.length_mm = at;
     s.connects_from = pipe.id;
-    out.splice(out.indexOf(s) + 1, 0, rest);
+    out.splice(out.indexOf(s), 1);
+    out.splice(out.indexOf(pipe) + 1, 0, s, rest);
   });
 
   items.filter((c) => c.component === "Bend" && Number(c.length_mm) > 0).forEach(({ id }) => {
@@ -115,6 +116,21 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   return placed.size === items.length ? items.map((c) => placed.get(String(c.id))) : observed;
 }
 
+/** Hvor på ruten ligger feilen? Alt fram til siste felles del med en ende som stemmer, er bekreftet. */
+function locate(components, failing, good, ref) {
+  const byId = new Map(components.map((c) => [String(c.id), c]));
+  const path = (c) => {
+    const out = [];
+    for (let x = c; x && !out.includes(x); x = byId.get(String(resolveParent(x.connects_from, byId) ?? ""))) out.unshift(x);
+    return out;
+  };
+  const route = path(failing);
+  if (!route.includes(ref)) return "";
+  const known = Math.max(-1, ...good.map((g) => { const p = new Set(path(g)); return route.findLastIndex((c) => p.has(c)); }));
+  const tees = route.slice(0, known + 1).filter((c) => c.component === "Tee").length;
+  return tees ? `etter T-stykke nr. ${tees} regnet fra start` : "";
+}
+
 /** Koordinatene på tegningen er en uavhengig kontroll av alle målene. Avvik varsles, ingenting flyttes. */
 export function checkEndpoints(components, endpoints) {
   const num = (v) => (v === null || v === undefined || v === "" ? NaN : Number(String(v).replace(/\s/g, "")));
@@ -128,11 +144,16 @@ export function checkEndpoints(components, endpoints) {
   });
   const [ref, ...rest] = known;
   const hints = [];
-  const notes = rest.flatMap(({ c, real, model }) => {
+  const checks = rest.map(({ c, real, model }) => {
     const off = real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
     const wrong = off.map((v, i) => [v, [["øst", "vest"], ["nord", "sør"], ["opp", "ned"]][i]]).filter(([v]) => Math.abs(v) > TOLERANCE_MM);
-    if (wrong.length) hints.push(`Enden ved del ${c.id} (${c.component} ${c.size_dn_nps}) stemmer ikke med koordinatene i retning ${wrong.map(([, n]) => n.join("–")).join(" og ")}. Se på alle mål i den retningen fram til enden.`);
-    return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.`] : [];
+    return { c, wrong };
+  });
+  const good = [ref?.c, ...checks.filter((x) => !x.wrong.length).map((x) => x.c)];
+  const notes = checks.flatMap(({ c, wrong }) => {
+    const where = wrong.length ? locate(components, c, good, ref.c) : "";
+    if (wrong.length) hints.push(`Enden ved del ${c.id} (${c.component} ${c.size_dn_nps}) stemmer ikke med koordinatene i retning ${wrong.map(([, n]) => n.join("–")).join(" og ")}. ${where ? `Feilen ligger trolig ${where}, for endene før det stemmer. ` : ""}Se på alle mål i den retningen fram til enden.`);
+    return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.${where ? ` Se på målene ${where}.` : ""}`] : [];
   });
   return { checked: rest.length, notes, hints };
 }
