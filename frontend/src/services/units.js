@@ -14,14 +14,16 @@ const TAG_RE = /^\d{2}[A-Z]{2,4}\d{3,}[A-Z]?$/;
 /** Tolker kundens tekstbokser på én side. */
 export function parseMarkups(annotations = []) {
   const units = [], includedIn = [], classes = [];
+  let verifyClass = false;
   annotations.forEach((lines) => {
     const first = lines[0];
-    const prefixed = first.match(/^(vlv|flg|sup)-(.+)$/i);
+    // [FASE 5-FIKS] Én boks kan ha flere tagger, og noen er skrevet med mellomrom etter bindestreken.
+    const prefixed = lines.map((l) => l.match(/^(vlv|flg|sup)-\s*(.+)$/i)).filter(Boolean);
     const included = first.match(/^incl\.?\s+in\s+(.+)$/i);
-    const insul = first.match(/^insul(?:ation)?\.?\s+class\s+(.+)$/i);
-    if (prefixed) units.push({ tag: first, type: PREFIX_TYPE[prefixed[1].toLowerCase()] });
+    const insul = first.match(/^insul(?:ation)?\.?\s+class\s+(?:changed?\s+to\s+)?(.+)$/i);
+    if (prefixed.length) prefixed.forEach((m) => units.push({ tag: `${m[1]}-${m[2].trim()}`, type: PREFIX_TYPE[m[1].toLowerCase()] }));
     else if (included) includedIn.push(included[1].trim());
-    else if (insul) classes.push(insul[1].trim());
+    else if (insul) { classes.push(insul[1].trim()); verifyClass ||= lines.some((l) => /\bverify\b/i.test(l)); }
     else if (TAG_RE.test(first)) {
       const cls = lines.map((l) => l.match(/klasse\s*(\S+)/i)).find(Boolean);
       units.push({
@@ -33,7 +35,7 @@ export function parseMarkups(annotations = []) {
       });
     }
   });
-  return { units, includedIn, classes: [...new Set(classes)] };
+  return { units, includedIn, classes: [...new Set(classes)], verifyClass };
 }
 
 function withProcess(unit, process) {
@@ -101,11 +103,12 @@ export function buildUnits(rows = [], pages = []) {
   };
 
   pages.forEach((page) => {
-    const { units, classes } = parseMarkups(page.annotations);
+    const { units, classes, verifyClass } = parseMarkups(page.annotations);
     units.forEach((u) => { adoptMtoUnit(page, u); add(withProcess({
       key: u.tag, tag: u.tag, type: u.type, position: null, size: null, od_mm: null, rating: null, material: null,
       insulation_class: u.insulation_class ?? (classes.length === 1 ? classes[0] : null),
       class_candidates: u.insulation_class || classes.length < 2 ? null : classes,
+      verify_class: verifyClass && !u.insulation_class ? true : null,
       order_no: u.order_no ?? null, note: u.note ?? null, description: null,
       marked: true, pages: [page.label], pageKey: page.key,
     }, page.process)); });
@@ -123,6 +126,7 @@ export function buildUnits(rows = [], pages = []) {
     if (u.class_candidates) review.push(`Flere isolasjonsklasser på arket: ${u.class_candidates.join(" / ")}`);
     else if (!cls) review.push("Isolasjonsklasse mangler");
     else if (thickness === null) review.push(`Tykkelse for klasse ${cls} er ikke oppgitt på arket`);
+    if (u.verify_class) review.push(`Klasse ${cls ?? ""} skal bekreftes på stedet`);
     if (!u.size && u.type !== "Støtte") review.push("Størrelse mangler");
     // [FASE 5-FIKS] Kassen må ha plass til avgreiningen, selv om den ikke er en egen del i listen.
     const branch = u.type === "Ventil" ? valveBranchDN({ size_dn_nps: u.size, description: u.description, tag: u.tag }) : null;

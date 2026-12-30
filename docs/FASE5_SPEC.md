@@ -55,3 +55,9 @@ får 100 % på alle fire tallene.
 - Avgreining: en ventil med to størrelser, der den minste er høyst halvparten, har en avgreining. Den flagges
   i 3D-tabellen og i Enheter. Sikkerhetsventiler (innløp x utløp) unntas. Ingenting tegnes.
 - PASS: alle andre deler og endepunkter er uendret, prosenttallene er som før.
+
+## 5k Kundens markeringer på skannede ark
+- «VLV- 99-X» og «VLV-99-X» er samme tag og blir én enhet, også på tvers av P&ID og isometri.
+- Flere tagger i samme boks gir én enhet hver.
+- «Insulation class change to PG» betyr klasse PG. Står det «verify» i boksen, flagges enheten.
+- PASS: ingen doble enheter, klassen er «PG», og arkene med tekstlag gir samme enheter som før.
