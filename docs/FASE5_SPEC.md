@@ -151,3 +151,10 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Har bendet eget mål inn mot hjørnet, og neste del er en ventil, reduksjon eller nippel, mangler målet ut fra hjørnet: flagges.
 - PASS: liste og prosessdata overlever ny opplasting i nettleseren, lukkevarsel bare uten prosjekt, tag på støtte gir én enhet
   med det nummeret, manglende mål etter bend meldes og er borte når målet er med.
+
+## 5t T-stykker uten gren og avgreininger oppå hverandre
+- Gjelder ruter lest med AI. Et T-stykke uten noe på grenen meldes med antall, og raden flagges.
+- T-stykke og T-stykke, eller T-stykke og olet, på samme punkt er umulig: et mål mellom dem mangler. Det samme gjelder
+  to olet-er i samme retning. Meldes og flagges. To olet-er i ulik retning er lov.
+- AI får se på nytt på disse stedene. Ingenting flyttes eller legges til av koden.
+- PASS: riktig rute gir ingen melding, manglende grener og sammenfallende avgreininger meldes selv om endene stemmer.

@@ -3,7 +3,7 @@ import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
-import { placeRoute, checkEndpoints, withoutJoints } from "./routePlacement.js";
+import { placeRoute, checkEndpoints, checkStructure, withoutJoints } from "./routePlacement.js";
 
 /* ================================================================
    [FASE 3b] Analysekjeden, flyttet ut av DrawingUploader.jsx slik at UI og
@@ -174,7 +174,7 @@ const coordinatesOf = (run) => JSON.stringify((run.json?.endpoints || []).map((e
 /** Andre gjennomgang brukes bare når den har færre avvik, uten at koordinatene er endret eller deler er borte. */
 export function isBetterRun(first, second) {
   if (second.truncated || (first.ends.checked && coordinatesOf(first) !== coordinatesOf(second))) return false;
-  const issues = (r) => r.ends.notes.length + r.guessed.length + r.missing + r.result.continuityIssues.length;
+  const issues = (r) => r.ends.notes.length + r.structure.hints.length + r.guessed.length + r.missing + r.result.continuityIssues.length;
   return second.missing <= first.missing && issues(second) < issues(first);
 }
 
@@ -199,7 +199,8 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg);
-    return { ...answer, observed, dims, base, result, ends, guessed, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
+    const structure = checkStructure(result.components);
+    return { ...answer, observed, dims, base, result, ends, structure, guessed, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
   };
   let run = build(await ask(prompt, "MTO 3D - Rute"));
   if (!run) throw new Error("Modellen fant ingen komponenter på tegningen. Prøv en annen modell, eller kontroller at riktig side er valgt.");
@@ -209,10 +210,10 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const pipesMissing = (r) => r.guessed.filter((c) => c.component === "Pipe");
   for (let round = 1; round <= 2; round++) {
     // Siste forsøk er bare for feil som flytter resten av modellen.
-    if (run.truncated || !(run.ends.notes.length || (round === 1 ? run.guessed : pipesMissing(run)).length)) break;
+    if (run.truncated || !(run.ends.notes.length || run.structure.hints.length || (round === 1 ? run.guessed : pipesMissing(run)).length)) break;
     onProgress("Noe stemmer ikke. AI ser på de stedene en gang til");
     try {
-      const findings = [...run.ends.hints, ...run.guessed.map((c) => (c._missingLeg ? `Målet fra hjørnet av bendet fram til del ${c.id} (${c.component} ${c.size_dn_nps}) mangler. Er det på tegningen, er det et eget rør etter bendet.` : `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`)), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
+      const findings = [...run.ends.hints, ...run.structure.hints, ...run.guessed.map((c) => (c._missingLeg ? `Målet fra hjørnet av bendet fram til del ${c.id} (${c.component} ${c.size_dn_nps}) mangler. Er det på tegningen, er det et eget rør etter bendet.` : `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`)), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
       const next = build(await ask(prompt + getReviewPrompt(run.observed, findings), "MTO 3D - Kontroll"));
       if (!next || !isBetterRun(run, next)) break;
       run = next;
@@ -228,7 +229,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const { truncated, dims, base, ends } = run;
   let { result } = run;
 
-  if (!run.second && !ends.notes.length && !run.guessed.length && result.lomIssues.length > 0 && result.lomIssues.length <= 8) {
+  if (!run.second && !ends.notes.length && !run.structure.hints.length && !run.guessed.length && result.lomIssues.length > 0 && result.lomIssues.length <= 8) {
     onProgress("Leter etter komponenter som mangler mot MTO");
     try {
       const rescan = await callVision({
@@ -247,13 +248,14 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     }
   }
 
-  const { components, diagnostics } = splitResult(result, lom);
+  const { diagnostics, ...split } = splitResult(result, lom);
   // [FASE 5-FIKS]
+  const { components, notes: structureNotes } = checkStructure(split.components);
   diagnostics.extraIssues = withoutJoints(diagnostics.extraIssues, lomItems);
   const guessed = components.filter((c) => c._estimatedLength).length;
   const blank = components.filter((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0)).length;
   const legs = components.filter((c) => c._missingLeg).length;
-  diagnostics.drawingNotes = [...ends.notes, ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []), ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
+  diagnostics.drawingNotes = [...ends.notes, ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []), ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []), ...structureNotes,
     ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
     ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."])];
   if (!diagnostics.lomIssues.length && !diagnostics.extraIssues.length && !diagnostics.continuityIssues.length) diagnostics.reconciliationStatus = "safe";

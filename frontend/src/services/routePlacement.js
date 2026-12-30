@@ -164,6 +164,32 @@ export function checkEndpoints(components, endpoints) {
   return { checked: rest.length, notes, hints };
 }
 
+/** [FASE 5-FIKS] Feil som koordinatene ikke avslører: T-stykker uten gren, og avgreininger på samme punkt. */
+export function checkStructure(components) {
+  const byId = new Map(components.map((c) => [String(c.id), c]));
+  const children = new Map();
+  components.forEach((c) => { const p = String(resolveParent(c.connects_from, byId) ?? ""); children.set(p, [...(children.get(p) || []), c]); });
+  const reasons = new Map(), notes = [], hints = [];
+  const name = (c) => `del ${c.id} (${c.component} ${c.size_dn_nps})`;
+
+  const isBranched = (c) => (children.get(String(c.id)) || []).some((k) => /^BRANCH:/.test(String(k.connects_from)) || (getVector(k.direction) && dirOf(k) !== dirOf(c)));
+  const open = components.filter((c) => c.component === "Tee" && !isBranched(c));
+  open.forEach((c) => { reasons.set(c, "Ingenting er tegnet på grenen til T-stykket"); hints.push(`Grenen ut fra ${name(c)} mangler. Følg den helt ut og les målet.`); });
+  if (open.length) notes.push(`${open.length} T-stykke${open.length === 1 ? "" : "r"} mangler gren i modellen.`);
+
+  const points = components.filter((c) => ["Tee", "Weldlet"].includes(c.component) && Number.isFinite(c.start_x));
+  let pairs = 0;
+  points.forEach((a, i) => points.slice(i + 1).forEach((b) => {
+    if (["x", "y", "z"].some((k) => Math.abs(a[`start_${k}`] - b[`start_${k}`]) > 1)) return;
+    if (a.component === "Weldlet" && b.component === "Weldlet" && dirOf(a) !== dirOf(b)) return;
+    pairs++;
+    [a, b].forEach((c) => reasons.set(c, [reasons.get(c), "Står på samme punkt som en annen avgreining"].filter(Boolean).join(". ")));
+    hints.push(`Avgreiningene ${name(a)} og ${name(b)} står på samme punkt. Det finnes et eget mål langs røret fram til hver av dem.`);
+  }));
+  if (pairs) notes.push(`${pairs} ${pairs === 1 ? "sted" : "steder"} står to avgreininger oppå hverandre, så minst én er feil plassert.`);
+  return { notes, hints, components: components.map((c) => (reasons.has(c) ? flag(c, reasons.get(c)) : c)) };
+}
+
 /** Klemme og nav tegnes med flenssymbol. De er i materiallisten, bare under et annet navn. */
 export function withoutJoints(extraIssues, rows) {
   const joints = new Map();
