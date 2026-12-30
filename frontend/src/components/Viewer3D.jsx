@@ -179,6 +179,7 @@ function CameraRig({ center, fitRadius, bounds, fov = 50 }) {
       dampingFactor={0.08}
       rotateSpeed={0.7}
       zoomSpeed={1.0}
+      zoomToCursor // [FASE 5-FIKS] zoom dit musepekeren er
       panSpeed={0.9}
       mouseButtons={{ LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
       touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}

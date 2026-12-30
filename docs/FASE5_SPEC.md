@@ -199,3 +199,7 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - «Lagre»-knapp øverst på alle sider når noe er lest og ikke lagret. Oppretter prosjekt med navnet brukeren skriver.
 - PASS: én feil gir én melding, riktig modell gir ingen nye meldinger, umulig bend oppdages, knappen lagrer og listen er der
   etter ny lasting av siden.
+
+## 5y Zoom mot musepekeren (frossen fil, godkjent av bruker)
+- `Viewer3D.jsx`: kun `zoomToCursor` på OrbitControls. Ingenting annet i filen endres.
+- PASS: rulling over en ende langt fra midten bringer kameraet dit, og visningen starter og nullstilles som før.
