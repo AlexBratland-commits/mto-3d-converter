@@ -71,3 +71,14 @@ får 100 % på alle fire tallene.
 - Rørlengde i antallskolonnen: et rør med helt antall på 50 eller mer er en lengde i mm (total for raden), ikke
   et antall. Mangler lengden, flyttes tallet dit og raden flagges. Har raden en annen lengde, flagges bare
   uenigheten. `length_ambiguous` konverteres aldri. PASS: 777 / null gir 1 stk. og 777 mm med flagg.
+
+## 5m Kontroll av AI-lest materialliste
+AI skriver av raden. Koden kontrollerer den mot seg selv, også når to lesninger er enige.
+- Komponent bestemmes av samme regler som for PDF med tekst (ELB = Bend, «Pipe Support» = Support, RTJ = Gasket).
+  Klemme og nav i en mekanisk kobling er ikke støtter.
+- Størrelsen først i beskrivelsen er avskrift. Er størrelsesfeltet et annet, brukes avskriften og raden flagges.
+- Rør: vekt og lengde gir en veggtykkelse. Tynnere enn S-5S for
+  størrelsen, eller over 25 % av OD, er umulig, og raden flagges.
+- Antall ulikt antall posisjonsnumre flagges når resten av listen har ett nummer per del (ikke bolter og rør).
+- Tittelfeltet sendes i tre utsnitt i stedet for ett. «Enig 2/2» vises ikke lenger som godkjent.
+- PASS: feilene over oppdages i test, korrekte rader får ingen flagg, ark med tekstlag er uendret.

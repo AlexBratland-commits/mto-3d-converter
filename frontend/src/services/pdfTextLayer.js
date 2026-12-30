@@ -52,11 +52,14 @@ function findMtoHeader(items) {
 // Rekkefølgen er vesentlig: «FLG OLET» er en olet, «VALVE SINGLE LOCK» er en lås.
 const TYPE_RULES = [
   [/\bOLET\b|\bWOL\b/i, "Weldlet"],
+  [/^PIPE\s*SUPPORT/i, "Support"], // [FASE 5-FIKS] må stå før rør
   [/^PIPE?\b/i, "Pipe"],
   [/^(ELB|ELBOW|BEND)\b/i, "Bend"],
   [/^RED(UCER)?\b/i, "Reducer"],
   [/^TEE\b/i, "Tee"],
-  [/^GSK\b|^GASKET/i, "Gasket"],
+  [/^GSK\b|^GASKET|^RTJ\b|SEAL RING/i, "Gasket"],
+  [/\bMEJ\b.*\bCLAMP\b/i, "Kobling"],
+  [/\bHUB\b/i, "Hub"],
   [/^STB\b|^STUD|^BOLT/i, "Stud Bolt"],
   [/\bLOCK\b|INTERLOCK/i, "Lock"],
   [/SPECTACLE|^SPEC\.?\s*BLIND/i, "Spectacle Blind"],
@@ -69,12 +72,14 @@ const TYPE_RULES = [
   [/^BRACING/i, "Bracing"],
   [/^Ref\.?\s*PS-/i, "Support"],
 ];
+/** [FASE 5-FIKS] Samme regler for AI-lest tekst som for tekst i PDF-en. */
+export const classifyDescription = (text) => (TYPE_RULES.find(([re]) => re.test(String(text).trim())) || [null, null])[1];
 const TAG_RE = /^\d{2}[A-Z]{2,4}\d{3,}[A-Z]?$/;
 const SIZE_RE = /^(\d+(?:[ .-]\d+\/\d+|\/\d+)?(?:"?x\d+(?:[ .-]\d+\/\d+|\/\d+)?)?)"\s*/i;
 const num = (s) => Number(String(s).replace(",", "."));
 
 /** Vekt per meter fra OD og godstykkelse (stål, 7850 kg/m³). */
-const kgPerMetre = (od, wall) => (od - wall) * wall * 0.0246615;
+export const kgPerMetre = (od, wall) => (od - wall) * wall * 0.0246615;
 
 function finishRow(row) {
   const flags = [];

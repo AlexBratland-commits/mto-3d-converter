@@ -14,7 +14,10 @@ export const REGIONS = {
   mto: [
     { label: "UTSNITT: materialliste, øvre del", x: 0.655, y: 0, w: 0.345, h: 0.45 },
     { label: "UTSNITT: materialliste, midtre del", x: 0.655, y: 0.38, w: 0.345, h: 0.4 },
-    { label: "UTSNITT: tittelfelt og prosessdata", x: 0, y: 0.76, w: 1, h: 0.24 },
+    // [FASE 5-FIKS] Ett bredt utsnitt ga ~157 DPI, for grovt for liten tekst.
+    { label: "UTSNITT: tittelfelt, venstre del", x: 0, y: 0.78, w: 0.44, h: 0.22 },
+    { label: "UTSNITT: tittelfelt, midtre del", x: 0.38, y: 0.78, w: 0.36, h: 0.22 },
+    { label: "UTSNITT: tittelfelt, høyre del", x: 0.66, y: 0.76, w: 0.34, h: 0.24 },
   ],
   drawing: [
     { label: "OVERSIKT: hele tegneflaten", x: 0, y: 0, w: 0.7, h: 0.86 },
