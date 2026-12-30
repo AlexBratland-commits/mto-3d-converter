@@ -99,7 +99,7 @@ REGLER:
 - "size_dn_nps": hele størrelsen slik den står, f.eks. DN50xDN25, 8"x4", 14". Står kolonnen i tommer (N.S. INS), skriv tommetegn.
 - "description": skriv av raden tegn for tegn og begynn med størrelsen, f.eks. 6" ELB 90 LR. Les størrelsen på nytt for hver rad. Den er ofte en annen enn på raden over.
 - "weight_kg": tallet i vektkolonnen (WT / WEIGHT) når den finnes, ellers null.
-- Tittelfelt: verdien hører til etiketten rett over eller rett til venstre i samme rute. Ta aldri en verdi fra naboruten. Finner du ikke etiketten: null.
+- Tittelfelt: verdi og etikett står i samme rute. Etiketten står over eller til venstre, men i små ruter for Sheet, Rev., Scale og Area Code kan den stå UNDER verdien. Ta aldri en verdi fra naboruten. Finner du ikke etiketten: null.
 - DES. PRESS. → design_pressure_barg (av "FV/200" brukes 200). TEST PRESS. → test_pressure_barg. DES. TEMP. min/max → min_temp_c og max_temp_c. OP. TEMP. → operating_temp_c. PIPE CLASSES → piping_class. INS. CLASSES/THK. → insulation_class og insulation_thickness_mm. PIPING INSULATION → insulation_spec. PROTECTIVE COATING → surface_spec. PAINT CODE → paint_system. HEAT TR. → heat_trace. LINE NO. → line_no. Drawing No. → document_no. Rev. → revision (ikke arkformatet, som A3).
 - "item_no": alle posisjonsnumrene i raden, f.eks. "11 12".
 - "tag": ventil- eller instrumentnummer når det står i raden, ellers null.
