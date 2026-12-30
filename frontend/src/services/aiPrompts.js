@@ -112,7 +112,7 @@ REGLER:
 ${customStandards ? `\nPROSJEKTSTANDARDER:\n${customStandards}` : ""}`;
 
 export const getTargetedRescanPrompt = (missingItems) => {
-  const missingList = missingItems.map(m => `- ${m.quantity}x ${m.component} (Størrelse: ${m.size})`).join('\n');
+  const missingList = missingItems.map(m => `- ${m.missing}x ${m.component} (Størrelse: ${m.size})`).join('\n');
 
   return `Se på dette bildet av en ISO-tegning. Jeg mangler følgende komponenter i min 3D-modell. 
 

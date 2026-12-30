@@ -165,7 +165,8 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       const images = await renderRegions(sources.current.get(active.key), REGIONS.drawing);
       let ocrTexts = [];
       if (settings.useOCR && !active.hasTextLayer) {
-        ocrTexts = [{ fileName: active.label, text: await runOCR(images[0].dataUrl, setBusy) }];
+        const text = await runOCR(images[0].dataUrl, setBusy);
+        if (text) ocrTexts = [{ fileName: active.label, text }];
       }
       const own = rowsFor(active.key);
       const lomItems = own.length ? own : lomRows.filter((r) => !r.source_page);

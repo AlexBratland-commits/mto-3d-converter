@@ -82,3 +82,12 @@ AI skriver av raden. Koden kontrollerer den mot seg selv, også når to lesninge
 - Antall ulikt antall posisjonsnumre flagges når resten av listen har ett nummer per del (ikke bolter og rør).
 - Tittelfeltet sendes i tre utsnitt i stedet for ett. «Enig 2/2» vises ikke lenger som godkjent.
 - PASS: feilene over oppdages i test, korrekte rader får ingen flagg, ark med tekstlag er uendret.
+
+## 5n 3D-bygging kunne bli stående
+- Tidsgrensen gjelder til hele AI-svaret er mottatt, ikke bare til tjenesten begynner å svare.
+- Ekstrasøket etter manglende deler er et tillegg: 45 sekunder, ingen gjentakelse. Feiler det, vises modellen likevel.
+- Ekstrasøket oppgir antallet som mangler (sto som «undefined»).
+- Klemme og nav modelleres ikke i AI-ruten og etterlyses derfor ikke. De står fortsatt i materiallisten.
+- Bolter har ingen rørstørrelse: tallet først i boltraden er lengden og skal ikke gi OD.
+- OCR er støtte og får 30 sekunder. Er den sperret eller treg, bygges modellen uten.
+- PASS: et svar som starter, men aldri blir ferdig, stopper på tidsgrensen, og 3D-modellen vises.

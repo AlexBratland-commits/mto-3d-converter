@@ -27,6 +27,7 @@ function checkRow(row) {
   if (/^DN/.test(written) && type !== "Stud Bolt" && written !== out.size_dn_nps) {
     out = flag({ ...out, size_dn_nps: written }, `Størrelsen var lest som ${row.size_dn_nps || "tom"}, men raden sier ${written}`);
   }
+  if (type === "Stud Bolt" && /^(DN)?\d+$/.test(out.size_dn_nps || "")) out.size_dn_nps = ""; // boltlengde, ikke rørstørrelse
   const od = getPipeDimensions(out.size_dn_nps)?.od_mm;
   if (type === "Pipe" && od && out.weight_kg > 0 && out.length_mm > 0) {
     const wall = impliedWall(od, out.weight_kg / (out.length_mm / 1000));

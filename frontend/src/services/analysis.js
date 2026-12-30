@@ -100,7 +100,7 @@ export const mergeAndCalculate = (lomItems, routeItems, originPoint) => {
 export function modelledItems(items = []) {
   return items.filter((i) => {
     const type = normalizeComponentName(i.component);
-    return !["WearPlate", "ReinforcingPad", "Bracing"].includes(type) && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
+    return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB"].includes(type) && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
   });
 }
 
@@ -152,11 +152,20 @@ function mergeSafely(lomItems, items, origin) {
 // Uten MTO finnes det ingenting å avvike fra. Da er «ikke i MTO» ikke et funn.
 const splitResult = ({ components, usedGraphSchema: _u, ...diagnostics }, lom) => ({ components, diagnostics: lom.length ? diagnostics : { ...diagnostics, extraIssues: [] } });
 
+const OCR_TIMEOUT_MS = 30000;
+
 export async function runOCR(image, onProgress = () => {}) {
-  const { data } = await Tesseract.recognize(image, "eng", {
-    logger: (m) => { if (m.status === "recognizing text") onProgress(`OCR ${Math.round(m.progress * 100)} %`); },
-  });
-  return data.text;
+  // [FASE 5-FIKS] OCR er bare støtte for AI-en. Er den treg eller sperret i nettverket, går vi videre uten.
+  let timer, done = false;
+  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve(null), OCR_TIMEOUT_MS); });
+  const read = Tesseract.recognize(image, "eng", {
+    logger: (m) => { if (!done && m.status === "recognizing text") onProgress(`OCR ${Math.round(m.progress * 100)} %`); },
+    errorHandler: () => {},
+  }).catch((err) => { console.warn("OCR feilet, fortsetter uten:", err); return null; });
+  const result = await Promise.race([read, limit]);
+  done = true;
+  clearTimeout(timer);
+  return result?.data.text || "";
 }
 
 /** AI finner topologien. Mål, plassering og avvik beregnes deterministisk. */
@@ -179,7 +188,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     onProgress("Leter etter komponenter som mangler mot MTO");
     try {
       const rescan = await callVision({
-        apiKey, model, images, prompt: getTargetedRescanPrompt(result.lomIssues), maxTokens: 3000, title: "MTO 3D - Etterlysning",
+        apiKey, model, images, prompt: getTargetedRescanPrompt(result.lomIssues), maxTokens: 8000, timeoutMs: 45000, retry: false, title: "MTO 3D - Etterlysning",
         system: "Du er en assistent som kun leter etter spesifikke manglende komponenter på en ISO-tegning. Returner KUN JSON.",
       });
       const maxId = base.reduce((m, c) => Math.max(m, parseInt(c.id, 10) || 0), 0);

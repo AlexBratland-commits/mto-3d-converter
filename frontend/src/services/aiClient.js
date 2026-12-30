@@ -7,7 +7,7 @@ import { safeParseJSON } from "./parseUtils.js";
 const URL_CHAT = "https://openrouter.ai/api/v1/chat/completions";
 const URL_MODELS = "https://openrouter.ai/api/v1/models";
 
-export async function callVision({ apiKey, model, system, prompt, images, maxTokens = 8192, timeoutMs = 120000, title = "MTO 3D" }, retried = false) {
+export async function callVision({ apiKey, model, system, prompt, images, maxTokens = 8192, timeoutMs = 120000, title = "MTO 3D", retry = true }, retried = !retry) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const content = [{ type: "text", text: prompt }];
@@ -23,19 +23,20 @@ export async function callVision({ apiKey, model, system, prompt, images, maxTok
   // Bildegenereringsmodellen avviser json-modus på OpenRouter.
   if (!model.includes("flash-image")) body.response_format = { type: "json_object" };
 
-  let res;
+  // [FASE 5-FIKS] Tjenesten sender svarhodet med en gang og teksten senere. Tidsgrensen må dekke begge.
+  let res, data;
   try {
     res = await fetch(URL_CHAT, {
       method: "POST", signal: controller.signal, body: JSON.stringify(body),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`, "HTTP-Referer": window.location.origin, "X-Title": title },
     });
+    // Status sjekkes etterpå: en gateway-feil er ikke nødvendigvis JSON.
+    data = await res.json().catch((err) => { if (controller.signal.aborted) throw err; return null; });
   } catch (err) {
-    throw new Error(err.name === "AbortError" ? `AI-kallet brukte mer enn ${Math.round(timeoutMs / 1000)} sekunder.` : "Fikk ikke kontakt med OpenRouter. Sjekk nettverket.", { cause: err });
+    throw new Error(controller.signal.aborted || err.name === "AbortError" ? `AI-kallet brukte mer enn ${Math.round(timeoutMs / 1000)} sekunder.` : "Fikk ikke kontakt med OpenRouter. Sjekk nettverket.", { cause: err });
   } finally {
     clearTimeout(timer);
   }
-  // Status sjekkes før .json(): en gateway-feil er ikke nødvendigvis JSON.
-  const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error?.message || `OpenRouter svarte ${res.status}`);
 
   const choice = data?.choices?.[0];
