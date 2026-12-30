@@ -127,12 +127,14 @@ export function checkEndpoints(components, endpoints) {
     return [{ c, real, model: [c[`${s}_x`], c[`${s}_y`], c[`${s}_z`]].map((v, i) => v + vec[i] * inner) }];
   });
   const [ref, ...rest] = known;
+  const hints = [];
   const notes = rest.flatMap(({ c, real, model }) => {
     const off = real.map((v, i) => Math.round(v - ref.real[i] - (model[i] - ref.model[i])));
     const wrong = off.map((v, i) => [v, [["øst", "vest"], ["nord", "sør"], ["opp", "ned"]][i]]).filter(([v]) => Math.abs(v) > TOLERANCE_MM);
+    if (wrong.length) hints.push(`Enden ved del ${c.id} (${c.component} ${c.size_dn_nps}) stemmer ikke med koordinatene i retning ${wrong.map(([, n]) => n.join("–")).join(" og ")}. Se på alle mål i den retningen fram til enden.`);
     return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.`] : [];
   });
-  return { checked: rest.length, notes };
+  return { checked: rest.length, notes, hints };
 }
 
 /** Klemme og nav tegnes med flenssymbol. De er i materiallisten, bare under et annet navn. */

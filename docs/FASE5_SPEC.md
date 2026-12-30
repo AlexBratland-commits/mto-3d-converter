@@ -118,3 +118,17 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Lesing av materialliste bruker lav tenketid på nyere modeller (det er slik de er målt). Avviser modellen valget,
   prøves det uten.
 - PASS (oppdiktet): 2010 med støtte på 1500 og bendmål 90 gir hjørne på 2100, støtte på 1500, 21 mm fall.
+
+## 5q Store ark: ikke kutt svaret, og sjekk svaret mot seg selv
+- Grensen for svarlengde heves (32 000 for listen, 40 000 for ruten) og tidsgrensen følger med. Avviser modellen
+  grensen, prøves 16 000. Har kontoen for lite kreditt til hele grensen, brukes det den dekker, minst 4 000.
+- Blir svaret likevel kuttet, beholdes prosessdata som er ferdig skrevet, og siste rad flagges.
+- Overstrøkne rader tas ikke med. Posisjonene nevnes i en melding.
+- Posisjonsnumre som mangler i rekken, eller står på flere rader, flagges på raden.
+- «T EQ» og «T RED» er T-stykker, V-CHECK/V-GATE/V-BLOCK er ventiler, FIT NIP er nippel.
+- Kundens flenstag «…-F48» får størrelse fra pos 48 også når raden er et nav.
+- 3D: når endene ikke stemmer med koordinatene, eller mål mangler, får AI ett nytt forsøk med beskjed om HVOR
+  det ikke stemmer, aldri hvor mye. Svaret brukes bare når det har færre avvik og koordinatene er de samme.
+  Endrede mål flagges.
+- PASS: kuttet svar beholder prosessdata, hull i rekken flagges, andre forsøk som er dårligere forkastes, 399 rader
+  fra tekstlaget uendret.

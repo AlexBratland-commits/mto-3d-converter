@@ -1,7 +1,7 @@
 import Tesseract from "tesseract.js";
 import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
-import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt } from "./aiPrompts.js";
+import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
 import { placeRoute, checkEndpoints, withoutJoints } from "./routePlacement.js";
 
@@ -169,23 +169,57 @@ export async function runOCR(image, onProgress = () => {}) {
   return result?.data.text || "";
 }
 
+const coordinatesOf = (run) => JSON.stringify((run.json?.endpoints || []).map((e) => [e?.east, e?.north, e?.el].map(Number).join()).sort());
+
+/** Andre gjennomgang brukes bare når den har færre avvik, uten at koordinatene er endret eller deler er borte. */
+export function isBetterRun(first, second) {
+  if (second.truncated || (first.ends.checked && coordinatesOf(first) !== coordinatesOf(second))) return false;
+  const issues = (r) => r.ends.notes.length + r.guessed.length + r.missing + r.result.continuityIssues.length;
+  return second.missing <= first.missing && issues(second) < issues(first);
+}
+
+const markChanges = (before, after) => after.map((c) => {
+  const old = before.find((x) => String(x.id) === String(c.id) && x.component === c.component);
+  if (old && (old.length_mm ?? null) === (c.length_mm ?? null)) return c;
+  const what = old ? `Lengden er endret fra ${old.length_mm ?? "ukjent"} til ${c.length_mm ?? "ukjent"}` : "Delen ble lagt til";
+  return { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `${what} i andre gjennomgang. Kontroller mot tegningen`] };
+});
+
 /** AI finner topologien. Mål, plassering og avvik beregnes deterministisk. */
 export async function analyzeRoute({ images, apiKey, model, orientation, customStandards, ocrTexts = [], lomItems = [], facts = {}, origin = { x: 0, y: 0, z: 0 }, onProgress = () => {} }) {
   const lom = modelledItems(lomItems);
-  onProgress("Modellen følger rørtraseen");
-  const { json, truncated } = await callVision({
-    apiKey, model, images, system: getSystemPrompt(),
-    prompt: getUserPrompt(orientation, customStandards, ocrTexts, lom, facts), maxTokens: 12000, title: "MTO 3D - Rute",
-  });
-  const observed = validateDimensionText(extractList(json, ["components"])).map(toRouteItem);
-  if (!observed.length) throw new Error("Modellen fant ingen komponenter på tegningen. Prøv en annen modell, eller kontroller at riktig side er valgt.");
+  onProgress("Modellen følger rørtraseen. Store tegninger kan ta noen minutter");
+  const prompt = getUserPrompt(orientation, customStandards, ocrTexts, lom, facts);
+  const ask = (text, title) => callVision({ apiKey, model, images, system: getSystemPrompt(), prompt: text, maxTokens: 40000, timeoutMs: 300000, retry: false, title });
+  const build = (answer) => {
+    const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem);
+    if (!observed.length) return null;
+    const dims = checkAgainstDimensions(observed, facts.dimensions);
+    const base = sanitizeRouteGeometry(dims.items, lom);
+    const result = mergeSafely(lom, base, origin);
+    const ends = checkEndpoints(result.components, answer.json?.endpoints);
+    const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview);
+    return { ...answer, observed, dims, base, result, ends, guessed, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
+  };
+  let run = build(await ask(prompt, "MTO 3D - Rute"));
+  if (!run) throw new Error("Modellen fant ingen komponenter på tegningen. Prøv en annen modell, eller kontroller at riktig side er valgt.");
 
-  onProgress("Bygger 3D-grunnlaget");
-  const dims = checkAgainstDimensions(observed, facts.dimensions);
-  const base = sanitizeRouteGeometry(dims.items, lom);
-  let result = mergeSafely(lom, base, origin);
+  // [FASE 5-FIKS] Går ikke tallene opp, får AI se én gang til. Koden avgjør om det ble bedre.
+  if (!run.truncated && (run.ends.notes.length || run.guessed.length)) {
+    onProgress("Noe stemmer ikke. AI ser på de stedene en gang til");
+    try {
+      const findings = [...run.ends.hints, ...run.guessed.map((c) => `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
+      const second = build(await ask(prompt + getReviewPrompt(run.observed, findings), "MTO 3D - Kontroll"));
+      if (second && isBetterRun(run, second)) run = { ...second, base: markChanges(run.base, second.base), second: true };
+      if (run.second) run.result = mergeSafely(lom, run.base, origin);
+    } catch (err) {
+      console.warn("Andre gjennomgang feilet, beholder første resultat:", err);
+    }
+  }
+  const { truncated, dims, base, ends } = run;
+  let { result } = run;
 
-  if (result.lomIssues.length > 0 && result.lomIssues.length <= 8) {
+  if (!run.second && !ends.notes.length && !run.guessed.length && result.lomIssues.length > 0 && result.lomIssues.length <= 8) {
     onProgress("Leter etter komponenter som mangler mot MTO");
     try {
       const rescan = await callVision({
@@ -207,7 +241,6 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const { components, diagnostics } = splitResult(result, lom);
   // [FASE 5-FIKS]
   diagnostics.extraIssues = withoutJoints(diagnostics.extraIssues, lomItems);
-  const ends = checkEndpoints(components, json?.endpoints);
   const guessed = components.filter((c) => c._estimatedLength).length;
   diagnostics.drawingNotes = [...ends.notes, ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
     ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."])];

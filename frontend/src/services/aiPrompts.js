@@ -111,6 +111,8 @@ Tallene over er bare et eksempel på format. Kopier dem aldri.
 
 REGLER:
 - Ta med ALLE rader, både FABRICATION/PREFAB og ERECTION. Ikke ta med PIPING SPOOL og CUT PIPE LENGTH.
+- Er raden strøket over med en strek gjennom teksten, sett "struck": true på raden. Ellers utelat feltet.
+- Fortsetter posisjonsnumrene på neste linje, hører alle til samme rad.
 - Er en verdi utydelig eller ikke til stede: null. ALDRI gjett.
 - "size_dn_nps": hele størrelsen slik den står, f.eks. DN50xDN25, 8"x4", 14". Står kolonnen i tommer (N.S. INS), skriv tommetegn.
 - "description": skriv av raden tegn for tegn og begynn med størrelsen, f.eks. 6" ELB 90 LR. Les størrelsen på nytt for hver rad. Den er ofte en annen enn på raden over.
@@ -126,6 +128,19 @@ REGLER:
 - Et rør med desimaltall i antallskolonnen (f.eks. 3.0) kan være meter. Sett da "length_mm": null, behold tallet i "quantity" og sett "length_ambiguous": true.
 - Håndskrift: 0 ligner ofte på 3 og 8, 1 på 7. Kontroller størrelsen mot reelle rørdimensjoner.
 ${customStandards ? `\nPROSJEKTSTANDARDER:\n${customStandards}` : ""}`;
+
+// [FASE 5-FIKS] Andre gjennomgang. AI får vite hvor det ikke stemmer, aldri hvor mye, så den må lese og ikke regne.
+export const getReviewPrompt = (components, findings) => `
+
+DU HAR ALLEREDE SVART DETTE:
+${JSON.stringify(components)}
+
+KONTROLLEN FANT DETTE:
+${findings.map((f) => `- ${f}`).join("\n")}
+
+Se på bildene en gang til på akkurat disse stedene. Vanlige årsaker: en dimensjonslinje ble oversett, et tall ble lest feil, en del mangler, eller et fall (FALL 1:100) er ikke tatt med.
+Rett BARE det du faktisk ser på tegningen. ALDRI tilpass et tall for at det skal gå opp. Behold id-ene på delene som er riktige.
+Returner HELE listen på nytt: {"components": [...], "endpoints": [...]}`;
 
 export const getTargetedRescanPrompt = (missingItems) => {
   const missingList = missingItems.map(m => `- ${m.missing}x ${m.component} (Størrelse: ${m.size})`).join('\n');

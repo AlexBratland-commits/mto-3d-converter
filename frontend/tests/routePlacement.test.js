@@ -30,10 +30,10 @@ test("Fase 5o: ulest mål flagges, og koordinatene avslører det", () => {
   assert.match(p.get("9")._reviewReasons[0], /ikke lest/);
   const all = [...p.values()], at = (component_id, where, east, north) => ({ component_id, at: where, east, north, el: 10 });
   const good = [at("1", "start", 5000, 8000), at("5", "end", 7015, 8000)];
-  assert.deepEqual(checkEndpoints(all, good), { checked: 1, notes: [] });
+  assert.deepEqual(checkEndpoints(all, good), { checked: 1, notes: [], hints: [] });
   const bad = checkEndpoints(all, [...good, at("8", "end", 6150, 7500)]);
   assert.match(bad.notes[0], /150 mm lenger øst/);
-  assert.deepEqual(checkEndpoints(all, undefined), { checked: 0, notes: [] });
+  assert.deepEqual(checkEndpoints(all, undefined), { checked: 0, notes: [], hints: [] });
   assert.equal(checkEndpoints(all, [good[0], { component_id: "5", at: "end", east: null, north: 1, el: 1 }]).checked, 0);
 });
 

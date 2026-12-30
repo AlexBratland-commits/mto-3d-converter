@@ -5,6 +5,7 @@
 import { safeParseJSON } from "./parseUtils.js";
 
 const URL_CHAT = "https://openrouter.ai/api/v1/chat/completions";
+const PLAIN_TOKENS = 16000; // eldre modeller tar ikke mer
 const URL_MODELS = "https://openrouter.ai/api/v1/models";
 
 export async function callVision({ apiKey, model, system, prompt, images, maxTokens = 8192, timeoutMs = 120000, title = "MTO 3D", retry = true, effort = null }, retried = !retry) {
@@ -39,14 +40,18 @@ export async function callVision({ apiKey, model, system, prompt, images, maxTok
   } finally {
     clearTimeout(timer);
   }
-  if (res.status === 400 && body.reasoning) return callVision({ apiKey, model, system, prompt, images, maxTokens, timeoutMs, title, retry }, retried);
+  const again = (changes) => callVision({ apiKey, model, system, prompt, images, maxTokens, timeoutMs, title, retry, ...changes }, retried);
+  if (res.status === 400 && (body.reasoning || maxTokens > PLAIN_TOKENS)) return again({ maxTokens: Math.min(maxTokens, PLAIN_TOKENS) });
+  // Kontoen må dekke hele grensen på forhånd, selv om svaret blir kortere.
+  const afford = res.status === 402 ? Number(String(data?.error?.message).match(/can only afford (\d+)/)?.[1]) : 0;
+  if (afford >= 4000 && afford < maxTokens) return again({ maxTokens: afford, effort });
   if (!res.ok) throw new Error(data?.error?.message || `OpenRouter svarte ${res.status}`);
 
   const choice = data?.choices?.[0];
   if (choice?.finish_reason === "length" && !retried) {
     return callVision({ apiKey, model, system, prompt, images, maxTokens: Math.round(maxTokens * 1.75), timeoutMs, title }, true);
   }
-  return { json: safeParseJSON(choice?.message?.content), truncated: choice?.finish_reason === "length" };
+  return { json: safeParseJSON(choice?.message?.content), text: String(choice?.message?.content ?? ""), truncated: choice?.finish_reason === "length" };
 }
 
 /** Henter lista fra svaret enten modellen svarte med array eller objekt. */
