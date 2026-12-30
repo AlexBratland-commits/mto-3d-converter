@@ -61,3 +61,13 @@ får 100 % på alle fire tallene.
 - Flere tagger i samme boks gir én enhet hver.
 - «Insulation class change to PG» betyr klasse PG. Står det «verify» i boksen, flagges enheten.
 - PASS: ingen doble enheter, klassen er «PG», og arkene med tekstlag gir samme enheter som før.
+
+## 5l Skannede PDF-er ble blanke
+- pdf.js trenger sine wasm-dekodere (JBIG2/CCITT, JPEG2000). De serveres fra egen app på /pdfjs/, i samme
+  versjon som biblioteket, og brukes av alle som åpner PDF.
+- Sperre: har utsnittene nesten ikke blekk, sendes de ikke til AI. Brukeren får beskjed.
+- PASS: skannede ark vises i forhåndsvisning og i utsnittene til AI, også i ferdig bygget app.
+  Ark med tekstlag gir samme resultat som før. En blank side gir feilmelding og ingen AI-kall.
+- Rørlengde i antallskolonnen: et rør med helt antall på 50 eller mer er en lengde i mm (total for raden), ikke
+  et antall. Mangler lengden, flyttes tallet dit og raden flagges. Har raden en annen lengde, flagges bare
+  uenigheten. `length_ambiguous` konverteres aldri. PASS: 777 / null gir 1 stk. og 777 mm med flagg.

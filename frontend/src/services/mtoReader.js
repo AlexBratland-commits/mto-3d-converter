@@ -45,13 +45,22 @@ export function reconcileProcess(a, b) {
   return { ...out, _conflicts: conflicts };
 }
 
+/** [FASE 5-FIKS] ISOGEN-lister skriver rørlengden i antallskolonnen. 50 like rør på én rad finnes ikke i praksis. */
+export function lengthFromQuantity(row) {
+  const { quantity: q, length_mm: l } = row;
+  if (row.length_ambiguous || !/^pipe$/i.test(String(row.component || "").trim()) || !Number.isInteger(q) || q < 50) return row;
+  if (l === q) return { ...row, quantity: 1 };
+  if (l === null) return flag({ ...row, quantity: 1, length_mm: q }, "Lengden sto i antallskolonnen");
+  return flag(row, `Antall ${q} og lengde ${l} mm stemmer ikke for et rør`);
+}
+
 function normalizeRow(r) {
   const size = String(r.size_dn_nps ?? r.size ?? "").trim();
   const n = (v) => { const x = Number(v); return v === null || v === undefined || v === "" || !Number.isFinite(x) ? null : x; };
-  return {
+  return lengthFromQuantity({
     ...r, item_no: String(r.item_no ?? ""), quantity: n(r.quantity), length_mm: n(r.length_mm),
     size_dn_nps: normalizeSizeToDN(size), size_raw: size, _source: "AI",
-  };
+  });
 }
 
 async function readOnce(options, images) {

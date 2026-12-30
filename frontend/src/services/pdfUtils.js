@@ -1,3 +1,4 @@
+import { pdfOptions } from "./pdfOptions.js";
 import * as pdfjsLib from "pdfjs-dist";
 
 // pdf.js sitt worker-script — samme pakke dere allerede har for tekst-lag-
@@ -29,7 +30,7 @@ export function isPdfFile(file) {
  */
 export async function convertPdfToImageFiles(pdfFile, { maxWidthPx = 2200 } = {}) {
   const buffer = await pdfFile.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const pdf = await pdfjsLib.getDocument(pdfOptions(buffer)).promise;
   const imageFiles = [];
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {

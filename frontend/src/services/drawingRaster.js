@@ -54,13 +54,24 @@ export async function renderRegion(source, region = FULL, maxPx = TILE_PX) {
   return canvas;
 }
 
+// [FASE 5-FIKS] Andel piksler som ikke er hvite. Et ark uten blekk er lest feil og skal ikke til AI.
+const MIN_INK = 0.002;
+export function inkShare({ data }) {
+  let ink = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 600) ink++;
+  return data.length ? ink / (data.length / 4) : 0;
+}
+
 export async function renderRegions(source, regions) {
   const out = [];
+  let ink = 0;
   for (const region of regions) {
     const canvas = await renderRegion(source, region);
+    ink = Math.max(ink, inkShare(canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height)));
     out.push({ label: region.label || "", dataUrl: canvas.toDataURL("image/png") });
     canvas.width = canvas.height = 0; // frigjør minne før neste utsnitt
   }
+  if (ink < MIN_INK) throw new Error("Siden ble blank og er ikke sendt til AI. Prøv å laste den opp som bilde (PNG eller JPG).");
   return out;
 }
 

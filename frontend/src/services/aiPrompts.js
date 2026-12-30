@@ -102,6 +102,7 @@ REGLER:
 - "temperature_raw": temperaturfeltet ordrett med etikett.
 - Isolasjonsfelt som "7F/35mm" betyr klasse 7F og tykkelse 35.
 - "length_mm" gjelder KUN PIPE. "1480MM" → 1480, "3.0M" → 3000. Multipliser ALDRI med antall. Er du usikker på om tallet er total eller per stykk, sett i tillegg "length_ambiguous": true.
+- Står det et helt tall på 50 eller mer i antallskolonnen (QTY) for PIPE, er det lengden i mm for hele raden: sett tallet i "length_mm" og "quantity": 1.
 - Et rør med desimaltall i antallskolonnen (f.eks. 3.0) kan være meter. Sett da "length_mm": null, behold tallet i "quantity" og sett "length_ambiguous": true.
 - Håndskrift: 0 ligner ofte på 3 og 8, 1 på 7. Kontroller størrelsen mot reelle rørdimensjoner.
 ${customStandards ? `\nPROSJEKTSTANDARDER:\n${customStandards}` : ""}`;

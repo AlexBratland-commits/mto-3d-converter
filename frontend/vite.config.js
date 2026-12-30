@@ -1,10 +1,35 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+
+// [FASE 5-FIKS] pdf.js henter bildedekoderne ved navn. Uten dem blir skannede ark blanke.
+// De tas rett fra pakken, så versjonen alltid er den samme som biblioteket.
+function pdfDecoders() {
+  const dir = join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'wasm')
+  const files = readdirSync(dir).filter((f) => /^(jbig2|openjpeg|qcms).*\.(wasm|js)$/.test(f))
+  return {
+    name: 'pdf-decoders',
+    configureServer(server) {
+      server.middlewares.use('/pdfjs/', (req, res, next) => {
+        const name = req.url.split('?')[0].replace(/^\//, '')
+        if (!files.includes(name)) return next()
+        res.setHeader('Content-Type', name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript')
+        res.end(readFileSync(join(dir, name)))
+      })
+    },
+    generateBundle() {
+      files.forEach((f) => this.emitFile({ type: 'asset', fileName: `pdfjs/${f}`, source: readFileSync(join(dir, f)) }))
+    },
+  }
+}
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    pdfDecoders(),
   ],
 })
