@@ -6,7 +6,7 @@ import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPromp
 import { callVision, extractList } from "./aiClient.js";
 import { dropFlangeBeforePlug, moveFlangesOffWeldedValves, nameFromList, nippoFromBranch, withBranchFlangeSize, withFlangeLengths } from "./flanges.js";
 import { addGaskets } from "./gaskets.js";
-import { getMarksPrompt, getPlacesPrompt, readNumbers, readPlaces, withMarkAnswer } from "./marks.js";
+import { getMarksPrompt, getPlacesPrompt, readNumbers, readPlaces, resolveMarks, withMarkAnswer } from "./marks.js";
 import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints, cutFindings, cutHints } from "./routePlacement.js";
 
 /* ================================================================
@@ -227,8 +227,8 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const askMarks = async (pictures) => {
     const ids = run.result.components.filter((c) => c._unplaced).map((c) => String(c.id));
     const { json } = await callVision({ apiKey, model, images: pictures, prompt: getMarksPrompt(run.observed, ids), maxTokens: 8000, timeoutMs: 120000, retry: false, title: "MTO 3D - Støtter", system: "Du leser bare mål til støtter og gjennomføringer på en ISO-tegning. Returner KUN JSON." });
-    readNumbers(json?.marks).forEach((n, id) => read.set(id, n));
-    const next = build({ ...run, json: { ...run.json, components: withMarkAnswer(extractList(run.json, ["components"]), json?.marks, ids) } });
+    readNumbers(json?.marks, run.observed).forEach((n, id) => read.set(id, n));
+    const next = build({ ...run, json: { ...run.json, components: withMarkAnswer(extractList(run.json, ["components"]), resolveMarks(run.observed, json?.marks, json?.order), ids) } });
     if (!next || !isBetterRun(run, next)) return;
     const noted = new Map(run.base.map((c) => [String(c.id), (c._reviewReasons || []).filter((r) => /i ny gjennomgang/.test(r))]));
     next.base = next.base.map((c) => { const own = noted.get(String(c.id)); return own?.length ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), ...own] } : c; });
@@ -252,7 +252,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     }
     const lost = new Set(run.result.components.filter((c) => c._unplaced && read.has(String(c.id))).map((c) => String(c.id)));
     if (lost.size) {
-      run.base = run.base.map((c) => (lost.has(String(c.id)) ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `AI leste ${read.get(String(c.id))} mm, men det er ikke klart hvor målet går fra`] } : c));
+      run.base = run.base.map((c) => (lost.has(String(c.id)) ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `AI leste ${read.get(String(c.id))}, men plassen ble ikke sikker`] } : c));
       run.result = mergeSafely(lom, run.base, origin);
     }
   }

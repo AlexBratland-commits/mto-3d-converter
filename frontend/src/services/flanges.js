@@ -42,7 +42,8 @@ export function nippoFromBranch(items, rows = []) {
   const listed = rows.filter((r) => normalizeComponentName(r.component) === "Weldlet" && key(r.size_dn_nps) === on).reduce((n, r) => n + (Number(r.quantity) || 1), 0);
   if (olets.length - listed !== 1 || rows.filter((r) => normalizeComponentName(r.component) === "Flange" && canonicalSizeKey(r.size_dn_nps) === dn).reduce((n, r) => n + (Number(r.quantity) || 1), 0) - items.filter((c) => c.component === "Flange" && canonicalSizeKey(c.size_dn_nps) === dn).length !== 1) return items;
   const found = olets.flatMap((olet) => {
-    const pipe = childrenOf(olet).filter((c) => /^BRANCH:/.test(String(c.connects_from)));
+    const small = (c) => canonicalSizeKey(c.size_dn_nps) === dn && canonicalSizeKey(c.size_dn_nps) !== canonicalSizeKey(parentOf(olet)?.size_dn_nps);
+    const pipe = childrenOf(olet).filter((c) => /^BRANCH:/.test(String(c.connects_from)) || (c.component === "Pipe" && small(c)));
     const end = pipe.length === 1 ? childrenOf(pipe[0]) : [];
     const fits = pipe[0]?.component === "Pipe" && Number(pipe[0].dimension_text) === Number(pipe[0].length_mm) && canonicalSizeKey(pipe[0].size_dn_nps) === dn && end.length === 1 && end[0].component === "Flange" && !childrenOf(end[0]).length && parentOf(olet);
     return fits ? [{ olet, pipe: pipe[0] }] : [];

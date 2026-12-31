@@ -16,13 +16,61 @@ Avstanden står på en egen dimensjonslinje, parallelt med røret og ofte innenf
 
 For hver av dem:
 - "on_pipe": id-en til røret den står på.
-- "offset_mm": målet fra STARTEN av det røret, ellers null.
-- "offset_end_mm": målet til ENDEN av det røret (neste hjørne), ellers null.
-- "offset_from": går målet til en annen støtte eller gjennomføring, id-en til den. Ligger den andre lenger fram på røret, bruk "offset_end_mm", ellers "offset_mm". Ellers null.
+- "mm": tallet på målelinjen som ender ved den.
+- "from": id-en til delen i den ANDRE enden av den målelinjen. Det kan være bendet, T-stykket eller flensen i enden av røret, eller en annen støtte eller gjennomføring. Går linjen til der ruten starter, skriv "START".
 - "at_bend": står støtten rett på et bend, id-en til bendet, ellers null.
+Skriv også "order": id-ene til alle støttene og gjennomføringene på hvert rør, i rekkefølgen du møter dem fra starten av røret (enden mot "connects_from") til slutten.
 Skriv tallene nøyaktig som de står. ALDRI legg sammen eller regn ut. Ser du ikke målet, sett null. ALDRI gjett.
 
-Returner KUN JSON: {"marks": [{"id": "…", "on_pipe": null, "offset_mm": null, "offset_end_mm": null, "offset_from": null, "at_bend": null}]}`;
+Returner KUN JSON: {"marks": [{"id": "…", "on_pipe": null, "mm": null, "from": null, "at_bend": null}], "order": [{"on_pipe": "…", "ids": []}]}`;
+
+const STUB_MM = 5; // sveiseåpning, regnes som en del av enden
+
+/** [FASE 6-FIKS] 6q: AI sier hvilken del målet går til. Her avgjøres hvilken ende av røret det er. Uten ett sikkert svar blir merket stående uten mål. */
+export function resolveMarks(components, marks, order = []) {
+  const list = Array.isArray(marks) ? marks : [];
+  if (!list.some((m) => m?.mm !== undefined)) return list;
+  const find = (id) => components.find((c) => String(c.id) === bare(id)), length = (p) => Number(p?.length_mm) || 0;
+  const passes = (c) => isMark({ component: typeOf(c) }) || (typeOf(c) === "Pipe" && length(c) > 0 && length(c) <= STUB_MM);
+  const parent = (c) => (c ? find(c.connects_from) : null), kids = (c) => components.filter((x) => String(x.connects_from) === String(c.id));
+  // Alt som ligger i hver ende av røret: korte stykker og merker, og første del etter dem.
+  const before = (pipe) => { const out = []; let p = parent(pipe); while (p && !out.includes(p)) { out.push(p); if (!passes(p)) break; p = parent(p); } return { parts: out, root: !p }; };
+  const after = (pipe) => { const out = [], queue = kids(pipe); while (queue.length) { const c = queue.shift(); if (out.includes(c)) continue; out.push(c); if (passes(c)) queue.push(...kids(c)); } return out; };
+  const pipes = components.filter((c) => typeOf(c) === "Pipe" && length(c) > STUB_MM);
+  const sideOf = (pipe, ref) => {
+    const b = before(pipe), part = find(ref);
+    if (/^(start|c\.?o\.?i\.?)$/i.test(String(ref).trim())) return b.root ? "start" : null;
+    if (!part || isMark({ component: typeOf(part) })) return null;
+    const first = b.parts.includes(part), last = after(pipe).includes(part);
+    return first === last ? null : first ? "start" : "end";
+  };
+  const placed = new Map();
+  for (let round = 0; round <= list.length; round++) list.forEach((m) => {
+    const c = find(m?.id), mm = positive(m?.mm);
+    if (!c || !mm || !m.from || placed.has(String(c.id))) return;
+    const other = find(m.from);
+    if (other && isMark({ component: typeOf(other) })) {
+      const base = placed.get(String(other.id)), at = base ? base.mm + mm : null; // målekjeden fortsetter bort fra enden
+      if (base && other !== c && at < length(base.pipe)) placed.set(String(c.id), { pipe: base.pipe, side: base.side, mm: at });
+      return;
+    }
+    const own = find(m.on_pipe), fits = (own && pipes.includes(own) ? [own] : pipes).filter((p) => length(p) > mm && sideOf(p, m.from));
+    // Er røret ikke oppgitt, eller er et kort nabostykke oppgitt, må ett rør være det eneste mulige.
+    const near = fits.length === 1 ? fits : fits.filter((p) => own && (before(p).parts.includes(own) || after(p).includes(own)));
+    if (near.length === 1) placed.set(String(c.id), { pipe: near[0], side: sideOf(near[0], m.from), mm });
+  });
+  // Rekkefølgen AI så på tegningen må stemme med plassene.
+  const at = (id) => { const p = placed.get(String(id)); return p ? (p.side === "start" ? p.mm : length(p.pipe) - p.mm) : null; };
+  (Array.isArray(order) ? order : []).forEach((o) => {
+    const ids = (Array.isArray(o?.ids) ? o.ids : []).map(String).filter((id) => placed.has(id));
+    ids.filter((id) => ids.some((x) => x !== id && placed.get(x)?.pipe === placed.get(id)?.pipe && (ids.indexOf(x) < ids.indexOf(id)) !== (at(x) < at(id)))).forEach((id, _, all) => { if (all.length) placed.get(id).odd = true; });
+  });
+  return list.map((m) => {
+    const p = placed.get(String(m?.id));
+    if (!p || p.odd) return { id: m?.id, at_bend: m?.at_bend ?? null };
+    return { id: m.id, at_bend: m.at_bend ?? null, on_pipe: String(p.pipe.id), offset_mm: p.side === "start" ? p.mm : null, offset_end_mm: p.side === "end" ? p.mm : null, offset_from: null };
+  });
+}
 
 /** Legger svaret inn på merkene. Rør og andre deler endres aldri. */
 export function withMarkAnswer(components, marks, ids) {
@@ -69,8 +117,12 @@ export function withMarkAnswer(components, marks, ids) {
   return out;
 }
 
-/** Tall AI leste for merker som likevel ikke kunne plasseres. */
-export const readNumbers = (marks) => new Map((Array.isArray(marks) ? marks : []).map((m) => [String(m?.id), positive(m?.offset_end_mm) || positive(m?.offset_mm)]).filter(([, n]) => n));
+/** Hva AI leste for merker som likevel ikke kunne plasseres, med delen den mener målet går til. */
+export const readNumbers = (marks, components = []) => new Map((Array.isArray(marks) ? marks : []).flatMap((m) => {
+  const mm = positive(m?.mm) || positive(m?.offset_end_mm) || positive(m?.offset_mm), ref = m?.from ?? m?.offset_from;
+  const part = ref ? components.find((c) => String(c.id) === bare(ref)) : null;
+  return mm ? [[String(m.id), `${mm} mm${part ? ` målt fra ${typeOf(part)} ${part.size_dn_nps || ""}`.trimEnd() : ref ? ` målt fra «${String(ref).slice(0, 20)}»` : ""}`]] : [];
+}));
 
 /** Utsnitt rundt et punkt på tegneflaten. Hele dimensjonslinjen skal med, så det er bredt. */
 export function regionAround(place, area) {

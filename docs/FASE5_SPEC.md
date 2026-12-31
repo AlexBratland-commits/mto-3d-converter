@@ -350,3 +350,11 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Kan 3D-visningen likevel ikke åpnes, vises en forklaring med knapp for å laste siden på nytt. Tabell, meldinger og nedlasting virker fortsatt.
 - En uventet feil ellers i appen gir samme type forklaring, aldri tom skjerm.
 - PASS: i produksjonsbygget, der 3D-filen gir 404, vises forklaringen, tabellen står og prosjektet er lagret. Forsvinner filen etter at siden er åpnet, virker 3D-visningen som før.
+
+## 6q Støttespørsmålet stiller det AI kan se
+- AI oppgir tallet (`mm`), delen i den andre enden av målelinjen (`from`) og rekkefølgen langs røret (`order`). Koden avgjør om målet går fra starten eller slutten av røret.
+- `from` kan være nabodelen foran eller bak røret, røret selv bare når det er entydig, starten av ruten, eller et annet merke. Korte stykker (5 mm eller mindre) regnes som en del av enden.
+- Er målet tatt fra et annet merke, fortsetter det videre bort fra enden det merket er målt fra. Er det i strid med oppgitt rekkefølge, eller havner merket utenfor røret, plasseres det ikke.
+- De gamle feltene brukes fortsatt når AI svarer med dem. Brukes ikke svaret, viser raden både tallet og hvor AI mener det er målt fra.
+- Nipoflange lest som olet, rør og flens kjennes også igjen når røret er koblet til oletten uten grenmerke.
+- PASS: alle entydige svarformer gir samme plass, tvetydige gir ingen plass, og prøvesettet og kundetegningene er uendret.
