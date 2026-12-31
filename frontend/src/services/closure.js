@@ -23,7 +23,9 @@ export function withInchSizes(items) {
     const parent = byId.get(String(c.connects_from ?? "").replace("BRANCH:", ""));
     const [main, branch] = size.split(/x/i).map((s) => normalizeSizeToDN(`${s}"`));
     if (!parent || !/^DN/.test(main) || parsePrimaryDN(parent.size_dn_nps) !== parsePrimaryDN(main)) return c;
-    return { ...c, size_dn_nps: !branch || branch === main ? main : `${main}x${branch}` };
+    const known = { ...c, size_dn_nps: !branch || branch === main ? main : `${main}x${branch}` };
+    byId.set(String(c.id), known); // [FASE 6-FIKS] neste del måles mot den tolkede størrelsen
+    return known;
   });
 }
 

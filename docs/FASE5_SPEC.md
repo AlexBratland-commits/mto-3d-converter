@@ -236,3 +236,11 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Tittelen «P&ID - NAVN» gir sidetype P&ID når arket ikke er en isometri. Henvisninger til en P&ID gjør det ikke.
 - Linjenummer leses under etiketten, ellers rett til høyre. Tekst uten tall er aldri et linjenummer. Rørklasse settes ikke fra det siste feltet da.
 - PASS: P&ID-ark er ikke huket av for AI, enhetene får linjenummer, tidligere tegninger leses likt.
+
+## 6d Små grener, nipler og flens ved ventil
+- Nippel med ett posisjonsnummer og helt tall på 50 eller mer i antallskolonnen: tallet er lengden i mm, antall 1 (samme regel som rør).
+- Flens uten eget mål mellom ventil og rør tar plass fra røret, aldri fra ventilen. Et mål som spenner over nippel og flens, deles mellom dem.
+- Størrelser uten tommetegn tolkes også når delen foran selv manglet tommetegn.
+- Prosessdata viser siden som sist ble lest med AI. Digitale filer viser første side som før.
+- AI-instruksen: les hvert mål på små grener, og sett delene i rekkefølge fra hovedrøret.
+- PASS: ventilen beholder lest mål i 3D, sluttpunktet er uendret, 100 i antallskolonnen gir ikke «99 mangler».

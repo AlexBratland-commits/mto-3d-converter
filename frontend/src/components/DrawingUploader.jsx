@@ -118,7 +118,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
           const reason = suspicious.get(String(r.item_no));
           return { ...r, source_page: page.key, source_page_label: page.label, ...(reason ? { _needsReview: true, _reviewReasons: [...(r._reviewReasons || []), reason] } : {}) };
         })]);
-        onPages((prev) => prev.map((p) => (p.key === page.key ? { ...p, process } : p)));
+        onPages((prev) => prev.map((p) => (p.key === page.key ? { ...p, process, readAt: Date.now() } : p)));
         warnings.forEach((w) => notify(`${page.label}: ${w}`, "warn"));
       } catch (err) {
         console.error("MTO-lesing feilet:", err);

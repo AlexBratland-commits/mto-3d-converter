@@ -34,7 +34,7 @@ function similar(body, line) {
 const NPS = new Set(["1/8", "1/4", "3/8", "1/2", "3/4", "1", "2", "3", "4", "5", "6", "8", "10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30", "32", "34", "36", "40", "42", "48"]);
 const realSize = (sizes) => sizes.length === 1 && sizes[0].split("x").every((s) => NPS.has(s));
 
-const amount = (r) => (/^pipe$/i.test(r.component || "") && Number(r.length_mm) > 0 ? Number(r.length_mm) : Number(r.quantity));
+const amount = (r) => (/^(pipe|nipple)$/i.test(r.component || "") && Number(r.length_mm) > 0 ? Number(r.length_mm) : Number(r.quantity));
 export const ocrKey = (r) => [r.component, r.size_dn_nps, r.quantity, r.length_mm].join("|");
 
 function expected(r) {

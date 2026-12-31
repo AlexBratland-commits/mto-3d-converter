@@ -36,8 +36,11 @@ function checkRow(row) {
   return out;
 }
 
+// [FASE 6-FIKS] En nippel er et rørstykke. Som for rør er et helt tall på 50 eller mer i antallskolonnen lengden i mm.
+const nippleLength = (r) => (r.component === "Nipple" && Number.isInteger(r.quantity) && r.quantity >= 50 && parts(r).length === 1 && !(r.length_mm > 0) ? { ...r, length_mm: r.quantity, quantity: 1 } : r);
+
 export function checkRows(rows) {
-  const checked = rows.map(checkRow);
+  const checked = rows.map((r) => nippleLength(checkRow(r)));
   const counted = (r) => !["Pipe", "Stud Bolt", "Bracing"].includes(r.component) && Number.isFinite(r.quantity) && parts(r).length > 0;
   // Ett nummer per del er bare en regel når listen selv viser det.
   const numbered = checked.some((r) => counted(r) && parts(r).length > 1 && parts(r).length === r.quantity);

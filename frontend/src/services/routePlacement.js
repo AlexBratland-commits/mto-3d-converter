@@ -111,7 +111,7 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   });
 
   // Flens uten eget mål er en del av nabodelens mål. Den tar plass fra nabodelen, ikke i tillegg.
-  const hosts = (h, c) => h && dirOf(h) === dirOf(c) && (h.component === "Pipe" ? h.length_mm > 0 : h.component === "Valve" && isRead(h));
+  const hosts = (h, c) => h && dirOf(h) === dirOf(c) && (h.component === "Pipe" ? h.length_mm > 0 : ["Valve", "Nipple"].includes(h.component) && isRead(h));
   const search = (c, step) => {
     for (let id = step(String(c.id)), n = 0; id && n < items.length; id = step(id), n++) {
       const h = byId.get(id);
@@ -129,7 +129,9 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
     // Rett etter et bend finnes det alltid et mål fra hjørnet. Er det ikke lest, må det synes.
     if (THIN.has(c.component) && byId.get(parentOf(c))?.component !== "Bend") {
       const fits = (h) => h && advance.get(h) - size >= Number(byId.get(h).length_mm) / 2;
-      const before = search(c, up), host = [before, search(c, only)].find(fits);
+      // [FASE 6-FIKS] Målet på en ventil går mellom flensene. Er det et rør på den andre siden, hører flensen til røret.
+      const before = search(c, up), after = search(c, only), pipe = (h) => byId.get(h)?.component === "Pipe";
+      const host = (!pipe(before) && pipe(after) ? [after, before] : [before, after]).find(fits);
       if (host) {
         advance.set(host, advance.get(host) - size);
         // Målet slutter etter flensen. Koordinatkontrollen må bruke enden av hele målet.

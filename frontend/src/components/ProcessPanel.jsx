@@ -4,9 +4,11 @@ import { PROCESS_LABELS } from "../services/workbookExport";
 /* Prosessdata fra tittelfeltet, én side om gangen. */
 export default function ProcessPanel({ pages }) {
   const available = pages.filter((p) => p.process);
-  const [key, setKey] = useState(null);
+  const [choice, setChoice] = useState(null);
   if (!available.length) return null;
-  const page = available.find((p) => p.key === key) || available[0];
+  // [FASE 6-FIKS] Siden som sist ble lest med AI vises først. Et valg gjelder til neste side er lest.
+  const latest = available.reduce((a, b) => ((b.readAt || 0) > (a.readAt || 0) ? b : a));
+  const page = (choice?.after === (latest.readAt || 0) && available.find((p) => p.key === choice.key)) || latest;
   const conflicts = page.process._conflicts || [];
   const show = (v) => (typeof v === "boolean" ? (v ? "Ja" : "Nei") : v);
   return (
@@ -14,7 +16,7 @@ export default function ProcessPanel({ pages }) {
       <div className="section-head">
         <h2>Prosessdata</h2>
         {available.length > 1
-          ? <select aria-label="Side" value={page.key} onChange={(e) => setKey(e.target.value)}>{available.map((p) => <option key={p.key} value={p.key}>{p.process.line_no || p.label}</option>)}</select>
+          ? <select aria-label="Side" value={page.key} onChange={(e) => setChoice({ key: e.target.value, after: latest.readAt || 0 })}>{available.map((p) => <option key={p.key} value={p.key}>{p.process.line_no || p.label}</option>)}</select>
           : <p>{page.label}</p>}
       </div>
       <dl>

@@ -42,6 +42,8 @@ For Valve, Flange og Reducer:
 - Er det siste stykket inn mot hjørnet av en bend målt for seg (fra sveis til hjørne), legg det tallet på bendet: "dimension_text" og "length_mm". Ikke legg det til i røret.
 - Er stykket UT av hjørnet også målt for seg (fra hjørne til sveis), er det en egen Pipe etter bendet, med ny retning, også når en ventil kommer rett etter.
 - Følg små grener helt ut til siste del: nippel, slangekobling, plugg eller instrument.
+- SMÅ GRENER: Målene står tett, ofte med en hjelpelinje ut fra gruppen. Les hvert mål langs grenen (f.eks. 55, 90, 120 og 165) og legg det på delen det spenner over: Reducer, Valve eller Nipple. Målet fra midten av et T-stykke til første del er en egen Pipe. Spenner ett mål over en nippel med flens på, legg det på nippelen og la flensen være null.
+- REKKEFØLGE: Ta delene på grenen i den rekkefølgen de står på tegningen, fra hovedrøret og utover. Bruk posisjonsnumrene og materiallisten til å avgjøre hva hver del er.
 - Support: Går et eget mål fra starten av røret til støtten, legg det i "offset_mm" på støtten. Røret beholder hele sitt eget mål. Ikke del røret og ikke regn ut resten. Ellers null.
 - Er støtten målt fra forrige støtte og ikke fra rørets start, sett "offset_from" til id-en til den støtten. ALDRI legg sammen selv.
 - SKRÅTT RØR: Går røret på skrå (mellom 45°-bend, eller med et skravert felt ved siden av), les tallene på sidene av det skraverte feltet og legg dem i "skew" med hver sin retning (N, S, E, W, UP, DOWN). Tallet langs selve røret legges i "dimension_text" og "length_mm". Bruk nordpilen: følg siden av feltet parallelt med nord-, øst- eller høydeaksen.
