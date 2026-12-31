@@ -5,7 +5,7 @@ import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPromp
 import { callVision, extractList } from "./aiClient.js";
 import { dropFlangeBeforePlug, moveFlangesOffWeldedValves, nameFromList, nippoFromBranch, withBranchFlangeSize, withFlangeLengths } from "./flanges.js";
 import { addGaskets } from "./gaskets.js";
-import { getMarksPrompt, withMarkAnswer } from "./marks.js";
+import { getMarksPrompt, getPlacesPrompt, readNumbers, readPlaces, withMarkAnswer } from "./marks.js";
 import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints } from "./routePlacement.js";
 
 /* ================================================================
@@ -176,7 +176,7 @@ const markChanges = (before, after) => after.map((c) => {
 });
 
 /** AI finner topologien. Mål, plassering og avvik beregnes deterministisk. */
-export async function analyzeRoute({ images, apiKey, model, orientation, customStandards, ocrTexts = [], lomItems = [], facts = {}, origin = { x: 0, y: 0, z: 0 }, onProgress = () => {} }) {
+export async function analyzeRoute({ images, apiKey, model, orientation, customStandards, ocrTexts = [], lomItems = [], facts = {}, origin = { x: 0, y: 0, z: 0 }, onProgress = () => {}, zoomIn = null }) {
   const lom = modelledItems(lomItems);
   onProgress("Modellen følger rørtraseen. Store tegninger kan ta noen minutter");
   const prompt = getUserPrompt(orientation, customStandards, ocrTexts, lom, facts);
@@ -219,20 +219,38 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     run = { ...run, base: markChanges(first.base, run.base), second: true };
     run.result = mergeSafely(lom, run.base, origin);
   }
-  // [FASE 6-FIKS] Støtter og gjennomføringer uten mål får ett eget, kort spørsmål. Resten av modellen røres ikke.
+  // [FASE 6-FIKS] Støtter og gjennomføringer uten mål får et eget, kort spørsmål. Resten av modellen røres ikke.
+  const read = new Map();
+  const askMarks = async (pictures) => {
+    const ids = run.result.components.filter((c) => c._unplaced).map((c) => String(c.id));
+    const { json } = await callVision({ apiKey, model, images: pictures, prompt: getMarksPrompt(run.observed, ids), maxTokens: 8000, timeoutMs: 120000, retry: false, title: "MTO 3D - Støtter", system: "Du leser bare mål til støtter og gjennomføringer på en ISO-tegning. Returner KUN JSON." });
+    readNumbers(json?.marks).forEach((n, id) => read.set(id, n));
+    const next = build({ ...run, json: { ...run.json, components: withMarkAnswer(extractList(run.json, ["components"]), json?.marks, ids) } });
+    if (!next || !isBetterRun(run, next)) return;
+    const noted = new Map(run.base.map((c) => [String(c.id), (c._reviewReasons || []).filter((r) => /i ny gjennomgang/.test(r))]));
+    next.base = next.base.map((c) => { const own = noted.get(String(c.id)); return own?.length ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), ...own] } : c; });
+    run = { ...next, second: run.second, result: mergeSafely(lom, next.base, origin) };
+  };
   if (run.unplaced && !run.truncated) {
-    onProgress("Leter etter mål til støtter og gjennomføringer");
     try {
-      const ids = run.result.components.filter((c) => c._unplaced).map((c) => String(c.id));
-      const { json } = await callVision({ apiKey, model, images, prompt: getMarksPrompt(run.observed, ids), maxTokens: 8000, timeoutMs: 120000, retry: false, title: "MTO 3D - Støtter", system: "Du leser bare mål til støtter og gjennomføringer på en ISO-tegning. Returner KUN JSON." });
-      const next = build({ ...run, json: { ...run.json, components: withMarkAnswer(extractList(run.json, ["components"]), json?.marks, ids) } });
-      if (next && isBetterRun(run, next)) {
-        const noted = new Map(run.base.map((c) => [String(c.id), (c._reviewReasons || []).filter((r) => /i ny gjennomgang/.test(r))]));
-        next.base = next.base.map((c) => { const own = noted.get(String(c.id)); return own?.length ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), ...own] } : c; });
-        run = { ...next, second: run.second, result: mergeSafely(lom, next.base, origin) };
+      onProgress("Leter etter mål til støtter og gjennomføringer");
+      await askMarks(images);
+      if (run.unplaced && zoomIn) {
+        // Dimensjonslinjen kan være delt mellom utsnittene. Nå får hvert merke sitt eget.
+        onProgress("Zoomer inn på støtter og gjennomføringer");
+        const ids = run.result.components.filter((c) => c._unplaced).map((c) => String(c.id));
+        const { json } = await callVision({ apiKey, model, images: images.slice(0, 1), prompt: getPlacesPrompt(run.result.components, ids), maxTokens: 8000, timeoutMs: 120000, retry: false, title: "MTO 3D - Steder" });
+        const places = Object.entries(readPlaces(json, ids)).slice(0, 4), pictures = [];
+        for (const [id, place] of places) pictures.push({ label: `UTSNITT rundt del ${id}`, dataUrl: await zoomIn(place) });
+        if (pictures.length) await askMarks([...images.slice(0, 1), ...pictures]);
       }
     } catch (err) {
       console.warn("Spørsmålet om støtter feilet, beholder modellen:", err);
+    }
+    const lost = new Set(run.result.components.filter((c) => c._unplaced && read.has(String(c.id))).map((c) => String(c.id)));
+    if (lost.size) {
+      run.base = run.base.map((c) => (lost.has(String(c.id)) ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `AI leste ${read.get(String(c.id))} mm, men det er ikke klart hvor målet går fra`] } : c));
+      run.result = mergeSafely(lom, run.base, origin);
     }
   }
   const { truncated, dims, base, ends } = run;

@@ -6,6 +6,7 @@ import { renderRegion, renderRegions, renderThumbnail, REGIONS } from "../servic
 import { withInsulation } from "../services/insulation";
 import { analyzeRoute, analyzePcf } from "../services/analysis";
 import { ocrText } from "../services/ocr";
+import { regionAround } from "../services/marks";
 import { readMtoWithAI } from "../services/mtoReader";
 import { parsePCFFile } from "../services/pcfImport";
 import { pcfToMto } from "../services/isogenPcf";
@@ -181,6 +182,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       const { components, diagnostics } = await analyzeRoute({
         images, apiKey, model: settings.model, orientation: settings.orientation, customStandards: settings.customStandards,
         ocrTexts, lomItems, facts: { dimensions: active.dimensions, coordinates: active.coordinates }, origin, onProgress: setBusy,
+        zoomIn: async (place) => (await renderRegions(sources.current.get(active.key), [regionAround(place, REGIONS.drawing[0])]))[0].dataUrl, // [FASE 6-FIKS]
       });
       Object.assign(diagnostics, { pageKey: active.key, builtAt: Date.now() }); // [FASE 6-FIKS]
       onResult(withInsulation(components, lomRows, active, pages), diagnostics, lomItems);

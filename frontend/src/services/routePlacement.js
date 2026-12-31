@@ -173,8 +173,17 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   });
 
   // [FASE 5-FIKS] En støtte rett på et rør uten eget mål havner på enden av røret. Det er ikke lest.
+  // [FASE 6-FIKS] Står merket mellom to målte rør i samme retning, er det plassert av målene. Et kort stykke er en sveiseåpning.
+  // Et rør AI har lest, har kilden AI_vision eller ingen. Utregnede mål har egen kilde og teller ikke.
+  const measured = (c, dir) => c?.component === "Pipe" && [undefined, null, "AI_vision"].includes(c._lengthSource) && Number(c.length_mm) > 10 && c.direction === dir;
   items.forEach((s) => {
-    if (isMark(s) && !(Number(s.offset_mm) > 0) && Number(byId.get(parentOf(s))?.length_mm) > 0 && byId.get(parentOf(s)).component === "Pipe") byId.set(String(s.id), { ...flag(byId.get(String(s.id)), `Målet fram til ${s.component === "Support" ? "støtten" : "gjennomføringen"} er ikke lest, så plasseringen er usikker`), _unplaced: true });
+    if (!isMark(s) || Number(s.offset_mm) > 0) return;
+    const direct = byId.get(parentOf(s));
+    let host = direct;
+    for (let n = 0; isMark(host) && n < items.length; n++) host = byId.get(parentOf(host));
+    const between = direct === host && measured(host, host?.direction) && children.get(String(s.id)).some((k) => measured(byId.get(k), host.direction));
+    const lost = (host?.component === "Pipe" && Number(host.length_mm) > 0) || (host?.component === "Bend" && s.component === "DeckPenetration");
+    if (lost && !between) byId.set(String(s.id), { ...flag(byId.get(String(s.id)), `Målet fram til ${s.component === "Support" ? "støtten" : "gjennomføringen"} er ikke lest, så plasseringen er usikker`), _unplaced: true });
   });
 
   // Er bendet målt inn mot hjørnet, er det også et stykke ut av det. Uten rør imellom er det ikke lest.

@@ -314,3 +314,13 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - `pdfjs-dist` oppdateres til en versjon uten kjent sårbarhet. `xlsx` har ingen rettelse på npm og står åpent.
 - Dokumentasjonen beskriver dagens app. Revisjonsgrunnlaget ligger i `docs/REVISJON.md`.
 - PASS: listen, alle punkter og lengder stemmer innen 1 mm, og kapplengder ved flens innen 3 mm. Tegning 6 gir varsel og ingen oppdiktet lengde. Kundetegningene gir samme resultat som før.
+
+## 6l Støttemål som ble kastet eller meldt feil
+- En støtte eller gjennomføring mellom to rør i samme retning, der begge målene er lest og er over 10 mm, står på et målt punkt. Den skal ikke meldes som uten mål. Gjelder bare når neste rør henger på merket.
+- Et merke uten eget mål som henger på et annet merke, meldes. Det samme gjelder en gjennomføring som henger på et bend.
+- Entydige svar på støttespørsmålet brukes: «1200 mm» som tekst, mål regnet fra delen rett før eller etter røret i stedet for fra et merke, begge mål når de til sammen er rørets lengde, og et kort nabostykke oppgitt som rør. Tvetydige svar brukes ikke.
+- Mangler plassen fortsatt, finner AI stedet, og spørsmålet stilles én gang til med et nytt utsnitt rundt hvert merke, høyst fire. Feiler noe av dette, beholdes modellen.
+- Har AI lest et tall som ikke kunne brukes, står tallet på raden, så mennesket kan plassere merket.
+- Rør flyttes aldri av dette.
+- PASS: hvert punkt har test med oppdiktede tall, prøvesettet og kundetegningene er uendret bortsett fra falske meldinger, og løypen er kjørt i nettleseren.
+- Kjent begrensning: har AI delt et rør ved en sveis med lest mål og hengt en støtte der uten mål, blir ikke det meldt.

@@ -30,7 +30,7 @@ test("Fase 5x: umulig bend flagges, og 45°-bend telles mot listen", () => {
 });
 
 test("Fase 5x: støtte uten mål varsles, og merket blir borte når det er lest", () => {
-  const items = (offset_mm) => place([c(1, "Pipe", "E", 900), c(2, "Support", "E", null, { offset_mm }), c(3, "Pipe", "E", 300)]);
+  const items = (offset_mm) => place([c(1, "Pipe", "E", 900), c(2, "Support", "E", null, { offset_mm }), c(3, "Pipe", "E", 300, { connects_from: "1" })]); // [FASE 6-FIKS] 6l: mellom to målte rør er støtten plassert
   assert.match(routeNotes(items(null)).notes.join(), /1 støtte mangler mål/);
   assert.doesNotMatch(routeNotes(items(250)).notes.join(), /støtte/);
 });

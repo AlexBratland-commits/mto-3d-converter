@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { analyzePcf, analyzeRoute } from "../src/services/analysis.js";
 import { sanitizeRouteGeometry } from "../src/services/geometryEngine.js";
-import { approve, canApprove, parseSum, placeMark, readPlaces, spindleDirections, withMarkAnswer } from "../src/services/marks.js";
+import { approve, canApprove, parseSum, placeMark, readPlaces, regionAround, spindleDirections, withMarkAnswer } from "../src/services/marks.js";
 import { withPcfData } from "../src/services/pcfData.js";
 import { toPcf } from "../src/services/pcfExport.js";
 import { placeRoute, routeNotes } from "../src/services/routePlacement.js";
@@ -21,7 +21,7 @@ test("Fase 6j: støttemål legges bare på merkene", () => {
   assert.ok(placed.every((x) => !x._unplaced));
   assert.deepEqual(out.slice(0, 3), route().slice(0, 3));
   // Ukjent id, rør, tomt svar, begge mål samtidig og bend et annet sted endrer ingenting.
-  for (const bad of [[{ id: "1", offset_mm: 5 }], [{ id: "99", offset_mm: 5 }], [{ id: "4", offset_mm: 5, offset_end_mm: 6 }], [{ id: "4", offset_mm: 5, offset_from: "3" }], [{ id: "6", at_bend: "3" }], [{ id: "4" }], null]) assert.deepEqual(withMarkAnswer(route(), bad, ids), route());
+  for (const bad of [[{ id: "1", offset_mm: 5 }], [{ id: "99", offset_mm: 5 }], [{ id: "4", offset_mm: 5, offset_end_mm: 6 }], [{ id: "4", offset_mm: 5, offset_from: "3" }], [{ id: "4", offset_mm: 1200, offset_end_mm: 1200 }], [{ id: "6", at_bend: "3" }], [{ id: "4" }], null]) assert.deepEqual(withMarkAnswer(route(), bad, ids), route());
 });
 
 const analyse = async (marks) => {
@@ -87,4 +87,49 @@ test("Fase 6j: deler som allerede har plass, beholder lengde og koordinater", ()
   assert.deepEqual(components.map((x) => [x.start_x, x.end_x, x.start_y, x.length_mm]), parsed.map((x) => [x.start_x, x.end_x, 7, x.length_mm]));
   assert.ok(!components.some((x) => /standardmål/.test(x._reviewReasons?.join() || "")));
   assert.deepEqual(diagnostics.continuityIssues, []);
+});
+
+test("Fase 6l: støtte mellom to målte rør er plassert, og merker uten mål blir alltid meldt", () => {
+  const lost = (list) => placeRoute(sanitizeRouteGeometry(list)).filter((x) => x._unplaced).map((x) => x.id);
+  assert.deepEqual(lost([c(1, "Pipe", "E", 700), c(2, "Support", "E"), c(3, "Pipe", "E", 160)]), []);
+  assert.deepEqual(lost([c(1, "Pipe", "E", 700), c(2, "DeckPenetration", "E"), c(3, "Pipe", "E", 160)]), []);
+  assert.deepEqual(lost([c(1, "Pipe", "E", 3), c(2, "Support", "E"), c(3, "Pipe", "E", 160)]), ["2"]); // sveiseåpning
+  assert.deepEqual(lost([c(1, "Pipe", "E", 700), c(2, "Support", "E", null, { connects_from: "1" }), c(3, "Pipe", "E", 160, { connects_from: "1" })]), ["2"]);
+  assert.deepEqual(lost([c(1, "Pipe", "E", 700), c(2, "Support", "E"), c(3, "Pipe", "N", 160)]), ["2"]);
+  assert.deepEqual(lost([c(1, "Pipe", "E", 700), c(2, "Support", "E"), c(3, "DeckPenetration", "E")]), ["2", "3"]);
+  assert.deepEqual(lost([c(1, "Pipe", "E", 700), c(2, "Elbow", "E-to-N"), c(3, "Pipe", "N", 500), c(4, "DeckPenetration", "E", null, { connects_from: "2" }), c(5, "Support", "E", null, { connects_from: "2" })]), ["4"]);
+});
+
+test("Fase 6l: entydige svar brukes, tvetydige ikke", () => {
+  const list = () => [c(1, "Pipe", "E", 2), c(2, "Pipe", "E", 3000), c(3, "Elbow", "E-to-N"), c(4, "Pipe", "N", 900), c(5, "DeckPenetration", "E", null, { connects_from: "2" })];
+  const x = (m) => { const p = placeRoute(sanitizeRouteGeometry(withMarkAnswer(list(), [{ id: "5", ...m }], ["5"]))).find((k) => k.id === "5"); return p._unplaced ? null : p.start_x; };
+  assert.equal(x({ on_pipe: "2", offset_end_mm: "1200 mm" }), 1802);
+  assert.equal(x({ on_pipe: "2", offset_end_mm: 1200, offset_from: "3" }), 1802);
+  assert.equal(x({ on_pipe: "2", offset_end_mm: 1200, offset_from: "2" }), 1802);
+  assert.equal(x({ on_pipe: "2", offset_mm: 1800, offset_from: "1" }), 1802);
+  assert.equal(x({ on_pipe: "2", offset_mm: 1800, offset_end_mm: 1200 }), 1802);
+  assert.equal(x({ on_pipe: "1", offset_end_mm: 1200 }), 1802);
+  for (const m of [{ on_pipe: "2", offset_mm: 1200, offset_end_mm: 1200 }, { on_pipe: "2", offset_mm: 1200, offset_from: "3" }, { on_pipe: "2", offset_end_mm: 1200, offset_from: "4" }, { on_pipe: "1", offset_mm: 1200 }]) assert.equal(x(m), null);
+});
+
+test("Fase 6l: uten svar zoomes det inn én gang, og et ubrukelig tall vises på raden", async () => {
+  const calls = [], old = [globalThis.fetch, globalThis.window];
+  const run = async (second, zoomIn) => {
+    calls.length = 0;
+    globalThis.window = { location: { origin: "http://x" } };
+    globalThis.fetch = async (_u, o) => {
+      const kind = /Se BARE etter dem/.test(o.body) ? "merker" : /Finn hvor disse/.test(o.body) ? "steder" : "rute";
+      calls.push(kind);
+      const json = { rute: { components: route(), endpoints: [] }, steder: { places: ids.map((id) => ({ id, x: 500, y: 500 })) }, merker: { marks: calls.filter((k) => k === "merker").length === 2 ? second : [] } }[kind];
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(json) }, finish_reason: "stop" }] }), { headers: { "content-type": "application/json" } });
+    };
+    try { return (await analyzeRoute({ images: [{ dataUrl: "data:," }], apiKey: "x", model: "m", zoomIn })).components; } finally { [globalThis.fetch, globalThis.window] = old; }
+  };
+  assert.ok(!(await run(answer, async () => "data:,")).some((x) => x._unplaced));
+  assert.deepEqual(calls.filter((k) => k !== "rute"), ["merker", "steder", "merker"]);
+  const unclear = (await run([{ id: "4", on_pipe: "1", offset_mm: 640, offset_end_mm: 640 }], async () => "data:,")).find((x) => x.id === "4");
+  assert.ok(unclear._unplaced && unclear._reviewReasons.some((r) => /^AI leste 640 mm/.test(r)));
+  assert.equal((await run([], async () => { throw new Error("nede"); })).filter((x) => x._unplaced).length, 3);
+  const area = { x: 0, y: 0, w: 0.7, h: 0.86 };
+  for (const p of [{ x: 0, y: 0 }, { x: 0.35, y: 0.5 }, { x: 1, y: 1 }]) { const r = regionAround(p, area); assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= 0.7 + 1e-9 && r.y + r.h <= 0.86 + 1e-9 && p.x * 0.7 >= r.x && p.x * 0.7 <= r.x + r.w + 1e-9); }
 });

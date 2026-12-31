@@ -25,7 +25,7 @@ test("Fase 6b: rute med bend, T, olet og støtte leses tilbake sammenhengende", 
   assert.deepEqual(of(back.components, "Pipe").map((x) => x.length_mm).sort((a, b) => a - b), [155.55, 300 - 76, 600 - 86 - 114, 1000 - 86, 900 + 400 - 114]);
   const [bend] = of(back.components, "Bend"), [tee] = of(back.components, "Tee"), [olet] = of(back.components, "Weldlet");
   assert.deepEqual([bend.bend_angle_deg, bend.centre, tee.size_dn_nps, olet.start_z, of(back.components, "Support")[0].start_x], [90, [1600, 0, 0], "DN80xDN50", 900, 500]);
-  assert.deepEqual(warnings.slice(1), ["1 del er merket for kontroll i tabellen."]);
+  assert.deepEqual(warnings.slice(1), []); // [FASE 6-FIKS] 6l: støtten står mellom to målte rør
   assert.match(warnings[0], /høyden på oletten/);
 });
 

@@ -5,7 +5,7 @@ export const isMark = (c) => ["Support", "DeckPenetration"].includes(c?.componen
 const AXES = ["x", "y", "z"];
 const typeOf = (c) => normalizeComponentName(c?.component);
 const bare = (ref) => String(ref ?? "").replace("BRANCH:", "");
-const positive = (v) => (Number(v) > 0 ? Number(v) : null);
+const positive = (v) => { const n = Number(String(v ?? "").replace(/\s|mm$/gi, "").replace(",", ".")); return n > 0 ? n : null; }; // «1200 mm» er et tall
 
 export const getMarksPrompt = (components, ids) => `Dette er en isometrisk rørtegning. Rørruten er allerede lest:
 ${JSON.stringify(components.map((c) => ({ id: c.id, connects_from: c.connects_from, component: c.component, size: c.size_dn_nps, direction: c.direction, length_mm: c.length_mm })))}
@@ -44,13 +44,38 @@ export function withMarkAnswer(components, marks, ids) {
       Object.assign(find(c.id), { connects_from: String(bend.id), offset_mm: null, offset_end_mm: null, offset_from: null });
       return;
     }
-    const start = positive(m.offset_mm), end = positive(m.offset_end_mm), from = m.offset_from ? find(m.offset_from) : null;
-    if (!start === !end || (m.offset_from && (!from || from === c || !isMark({ component: typeOf(from) })))) return;
-    const pipe = m.on_pipe ? find(m.on_pipe) : null;
+    let start = positive(m.offset_mm), end = positive(m.offset_end_mm), from = m.offset_from ? find(m.offset_from) : null, pipe = m.on_pipe ? find(m.on_pipe) : null;
+    if ((m.offset_from && !from) || from === c) return;
+    const isPipe = (p) => p && typeOf(p) === "Pipe", passed = (ref) => { let p = find(bare(ref)); for (let n = 0; p && isMark({ component: typeOf(p) }) && n < out.length; n++) p = find(bare(p.connects_from)); return p; };
+    // Et kort nabostykke er oppgitt som rør. Målet hører til det eneste lange røret på den siden det måles mot.
+    const reach = start || end;
+    if (isPipe(pipe) && reach && !(start && end) && Number(pipe.length_mm) > 0 && reach > Number(pipe.length_mm)) {
+      const next = end ? out.filter((p) => isPipe(p) && !String(p.connects_from).startsWith("BRANCH:") && passed(p.connects_from) === pipe) : [passed(pipe.connects_from)];
+      const fits = next.filter((p) => isPipe(p) && p.direction === pipe.direction && Number(p.length_mm) > reach);
+      if (fits.length === 1) [pipe] = fits;
+    }
+    if (from && !isMark({ component: typeOf(from) })) {
+      // Målt fra delen rett før eller etter røret, eller fra røret selv: det er enden av røret.
+      const host = isPipe(pipe) ? pipe : pipeOf(), after = passed(from.connects_from) === host, before = passed(host?.connects_from) === from;
+      if (!isPipe(host) || !(from === host || (after && end && !start) || (before && start && !end))) return;
+      from = null;
+    }
+    // Begge mål er oppgitt og går opp i rørets lengde: da er de enige.
+    if (start && end && !from && Math.abs(start + end - Number((isPipe(pipe) ? pipe : pipeOf())?.length_mm)) <= 1) end = null;
+    if (!start === !end) return;
     if (pipe && typeOf(pipe) === "Pipe" && pipeOf() !== pipe) { release(); find(c.id).connects_from = String(pipe.id); }
     Object.assign(find(c.id), { offset_mm: start, offset_end_mm: end, offset_from: from ? String(from.id) : null });
   });
   return out;
+}
+
+/** Tall AI leste for merker som likevel ikke kunne plasseres. */
+export const readNumbers = (marks) => new Map((Array.isArray(marks) ? marks : []).map((m) => [String(m?.id), positive(m?.offset_end_mm) || positive(m?.offset_mm)]).filter(([, n]) => n));
+
+/** Utsnitt rundt et punkt på tegneflaten. Hele dimensjonslinjen skal med, så det er bredt. */
+export function regionAround(place, area) {
+  const w = area.w * 0.6, h = area.h * 0.5, clamp = (v, max) => Math.min(Math.max(v, 0), max);
+  return { x: area.x + clamp(place.x * area.w - w / 2, area.w - w), y: area.y + clamp(place.y * area.h - h / 2, area.h - h), w, h };
 }
 
 /** «800+300» → 1100. Alt annet enn tall og pluss er ugyldig. */
@@ -82,7 +107,7 @@ export function placeMark(components, id, mm, from = "start") {
   if (!run || !(mm >= 0) || mm > run.length + 0.5) return null;
   const t = from === "end" ? run.length - mm : mm, point = run.a.map((v, i) => Math.round((v + run.dir[i] * t) * 1000) / 1000);
   const pipe = run.pipes.find((p) => Math.hypot(...run.at(p, "end").map((v, i) => v - run.a[i])) >= t - 0.5) || run.pipes.at(-1);
-  const { _unplaced: _u, ...rest } = mark, reasons = (mark._reviewReasons || []).filter((r) => !/er ikke lest/.test(r));
+  const { _unplaced: _u, ...rest } = mark, reasons = (mark._reviewReasons || []).filter((r) => !/er ikke lest|^AI leste/.test(r));
   const placed = { ...rest, connects_from: String(pipe.id), _placedByHand: true, _reviewReasons: reasons, _needsReview: reasons.length > 0, ...Object.fromEntries(["start", "end"].flatMap((k) => AXES.map((a, i) => [`${k}_${a}`, point[i]]))) };
   return components.map((c) => (c === mark ? placed : bare(c.connects_from) === String(mark.id) ? { ...c, connects_from: String(c.connects_from).startsWith("BRANCH:") ? `BRANCH:${bare(mark.connects_from)}` : mark.connects_from } : c));
 }
