@@ -9,14 +9,14 @@ const IN_LINE = new Set(["Valve", "Reducer", "Nipple", ...THIN]);
 export const TOLERANCE_MM = 30; // pakninger og avrunding
 const dirOf = (c) => String(c.direction || "").trim().toUpperCase();
 const isMark = (c) => ["Support", "DeckPenetration"].includes(c?.component); // [FASE 6-FIKS] gjennomføringer måles som støtter
-export const isRead = (c) => c._lengthSource === "AI_vision" && Number(c.length_mm) > 0;
+export const isRead = (c) => ["AI_vision", "coordinates"].includes(c._lengthSource) && Number(c.length_mm) > 0;
 const flag = (c, reason) => (c._reviewReasons?.includes(reason) ? c : { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
 
 /** Fall «1:100» som høydeendring per mm. Bare vannrette deler har fall. */
 function slopeOf(c) {
   const m = String(c.fall ?? "").match(/^\s*1\s*:\s*(\d+(?:[.,]\d+)?)\s*$/);
   const ratio = m ? Number(m[1].replace(",", ".")) : 0;
-  return ratio >= 5 ? (c.ffounddirection === "against" ? 1 : -1) / ratio : 0;
+  return ratio >= 5 ? (c.fall_direction === "against" ? 1 : -1) / ratio : 0;
 }
 
 const SIDES = { N: [0, 1], S: [0, -1], E: [1, 1], W: [1, -1], UP: [2, 1], DOWN: [2, -1] };
@@ -96,7 +96,7 @@ export function expandMeasures(source) {
     b._lengthSource = "bend_zero_length";
     if (!turn || Number(b.dimension_text) !== len || !find(b.connects_from)) return;
     const before = pipeBefore(b);
-    const leg = { id: newId(`${b.id}a`), connects_from: b.connects_from, component: "Pipe", size_dn_nps: b.size_dn_nps, direction: turn[0], length_mm: len, dimension_text: b.dimension_text, _lengthSource: "AI_vision", _bendLeg: true, ...(before ? { fall: before.fall, ffounddirection: before.ffounddirection } : {}) };
+    const leg = { id: newId(`${b.id}a`), connects_from: b.connects_from, component: "Pipe", size_dn_nps: b.size_dn_nps, direction: turn[0], length_mm: len, dimension_text: b.dimension_text, _lengthSource: "AI_vision", _bendLeg: true, ...(before ? { fall: before.fall, fall_direction: before.fall_direction } : {}) };
     b.connects_from = leg.id;
     b.dimension_text = null;
     out.splice(out.indexOf(b), 0, leg);
@@ -360,13 +360,14 @@ export function routeNotes(all, endpoints, rows = []) {
   const ends = checkEndpoints(components, endpoints);
   const count = (test) => components.filter(test).length;
   const legs = count((c) => c._missingLeg), guessed = count((c) => c._estimatedLength);
-  const computed = count((c) => c._lengthSource === "coordinates"), turned = count((c) => c._computedSkew);
+  const computed = count((c) => c._lengthSource === "coordinates" && c.component === "Pipe"), flanges = count((c) => c._lengthSource === "coordinates" && c.component === "Flange"), turned = count((c) => c._computedSkew);
   const loose = count((c) => c._unplaced && c.component === "Support"), decks = count((c) => c._unplaced && c.component === "DeckPenetration");
   const blank = count((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0));
   return { components, notes: [
     ...ends.notes,
     ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []),
     ...(computed ? [`${computed} rørlengde${computed === 1 ? "" : "r"} er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Se radene merket i tabellen.`] : []),
+    ...(flanges ? ["Lengden på en flens er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Se raden merket i tabellen."] : []),
     ...(turned ? [`${turned} skrå rør har fått retningen regnet ut fra koordinatene. Se radene merket i tabellen.`] : []),
     ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
     ...structure,

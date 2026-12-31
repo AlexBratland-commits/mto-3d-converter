@@ -50,6 +50,7 @@ For Valve, Flange og Reducer:
 - Er støtten målt fra forrige støtte og ikke fra rørets start, sett "offset_from" til id-en til den støtten. ALDRI legg sammen selv.
 - GJENNOMFØRING (skravert felt på tvers av røret, dekk eller vegg) er en DeckPenetration, og måles som en støtte. Går målet fra støtten eller gjennomføringen til ENDEN av røret (neste hjørne), bruk "offset_end_mm" i stedet for "offset_mm". Går det til en annen støtte eller gjennomføring lenger fram på røret, sett "offset_end_mm" og "offset_from".
 - MÅL OVER FLERE DELER: Spenner ett mål over en overgang og en flens (f.eks. 270), legg det på overgangen og la flensen være null. Hopp aldri over et slikt mål.
+- NAV OG KLEMME (HUB, CLAMP): Navet i enden av røret er en Flange. Målet på navet står ofte på en hjelpelinje ved den første sveisen (f.eks. 95), utenfor det lange målet. Les det og legg det på flensen.
 - FELTSVEIS (FFW): Ved kryssmerket på røret står ofte et lite mål, som 2. Det er en egen Pipe.
 - SKRÅTT RØR: Går røret på skrå (mellom 45°-bend, eller med et skravert felt ved siden av), les tallene på sidene av det skraverte feltet og legg dem i "skew" med hver sin retning (N, S, E, W, UP, DOWN). Tallet langs selve røret legges i "dimension_text" og "length_mm". Bruk nordpilen: følg siden av feltet parallelt med nord-, øst- eller høydeaksen.
 - Et bend er 45° eller 90°. Før du svarer: sjekk at retningen inn i og ut av hvert bend, også ved skrå rør, gir nettopp det.

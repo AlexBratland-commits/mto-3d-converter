@@ -1,9 +1,9 @@
-import { closeRoute, withInchSizes } from "./closure.js";
+import { closeRoute, withFlangeFromEnds, withInchSizes } from "./closure.js";
 import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
-import { moveFlangesOffWeldedValves, withFlangeLengths } from "./flanges.js";
+import { moveFlangesOffWeldedValves, nameFromList, withBranchFlangeSize, withFlangeLengths } from "./flanges.js";
 import { addGaskets } from "./gaskets.js";
 import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints } from "./routePlacement.js";
 
@@ -104,7 +104,7 @@ export function modelledItems(items = []) {
   return items.filter((i) => {
     const type = normalizeComponentName(i.component);
     return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB", "Blindnav"].includes(type) && !/BASE ?PLATE/i.test(i.component || "") && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
-  });
+  }).map(withBranchFlangeSize); // [FASE 6-FIKS]
 }
 
 // Måltall fra tekstlaget er eksakte. En AI-lengde som ikke finnes der er feillest eller
@@ -160,7 +160,7 @@ const coordinatesOf = (run) => JSON.stringify((run.json?.endpoints || []).map((e
 /** Andre gjennomgang brukes bare når den har færre avvik, uten at koordinatene er endret eller deler er borte. */
 export function isBetterRun(first, second) {
   if (second.truncated || (first.ends.checked && coordinatesOf(first) !== coordinatesOf(second))) return false;
-  const issues = (r) => r.ends.notes.length + r.structure.hints.length + r.guessed.length + r.missing + r.result.continuityIssues.length;
+  const issues = (r) => r.ends.notes.length + r.structure.hints.length + r.guessed.length + (r.unplaced || 0) + r.missing + r.result.continuityIssues.length;
   return second.missing <= first.missing && issues(second) < issues(first);
 }
 
@@ -182,14 +182,15 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem);
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed, facts.dimensions);
-    const ordered = moveFlangesOffWeldedValves(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom); // [FASE 6-FIKS]
+    const ordered = moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom); // [FASE 6-FIKS]
     const sized = (list) => withFlangeLengths(list, lom, placeRoute);
-    const base = addGaskets(sized(closeRoute(sized(ordered), answer.json?.endpoints, lom)), answer.json?.endpoints, lom);
+    const base = addGaskets(withFlangeFromEnds(sized(closeRoute(sized(ordered), answer.json?.endpoints, lom)), answer.json?.endpoints), answer.json?.endpoints, lom);
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
-    const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg);
+    const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg || (c._lengthSource === "coordinates" && c.component === "Flange"));
+    const unplaced = result.components.filter((c) => c._unplaced).length;
     const structure = checkStructure(result.components, lom);
-    return { ...answer, observed, dims, base, result, ends, structure, guessed, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
+    return { ...answer, observed, dims, base, result, ends, structure, guessed, unplaced, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
   };
   let run = build(await ask(prompt, "MTO 3D - Rute"));
   if (!run) throw new Error("Modellen fant ingen komponenter på tegningen. Prøv en annen modell, eller kontroller at riktig side er valgt.");
@@ -199,7 +200,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const pipesMissing = (r) => r.guessed.filter((c) => c.component === "Pipe");
   for (let round = 1; round <= 2; round++) {
     // Siste forsøk er bare for feil som flytter resten av modellen.
-    if (run.truncated || !(run.ends.notes.length || run.structure.hints.length || (round === 1 ? run.guessed : pipesMissing(run)).length)) break;
+    if (run.truncated || !(run.ends.notes.length || run.structure.hints.length || (round === 1 ? run.guessed : pipesMissing(run)).length || (round === 1 && run.unplaced))) break;
     onProgress("Noe stemmer ikke. AI ser på de stedene en gang til");
     try {
       const findings = [...run.ends.hints, ...run.structure.hints, ...run.guessed.map((c) => (c._missingLeg ? `Målet fra hjørnet av bendet fram til del ${c.id} (${c.component} ${c.size_dn_nps}) mangler. Er det på tegningen, er det et eget rør etter bendet.` : `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`)), ...(run.result.components.some((c) => c._unplaced) ? [`Støttene og gjennomføringene ${run.result.components.filter((c) => c._unplaced).map((c) => `del ${c.id}`).join(", ")} mangler "offset_mm". Les målet fram til hver av dem, og bruk "offset_from" når det går fra den forrige. Går målet til enden av røret, bruk "offset_end_mm".`] : []), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];

@@ -264,3 +264,15 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Samme avvik ved flere ender er én melding. Gjennomføring og fotplate er ikke avvik mot listen. To skrivemåter av samme del er ikke uenighet.
 - Viewer3D.jsx (frosset, åpnet for dette etter ønske fra bruker): bakken er matt, uten gjenskinn. Ingenting annet endres der.
 - PASS: rute med 300 mm på feil side av et bend treffer koordinatene, flenser får lengden kapplengdene krever, eldre tegninger er uendret.
+
+## 6g Feil funnet på tre nye resultater
+- Regresjon fra 6f: `fall_direction` var omdøpt ved et uhell. Fall mot rørretningen skal gi stigning. Egen test.
+- Overgang uten tommetegn («8x6») tolkes når røret foran er lik én av de to størrelsene.
+- Flens på grenrør (NIPPO FLG) har størrelsen til grenen, både i modellen, listen og PCF.
+- Spectacle blind lest som flens får riktig navn når listen mangler nøyaktig én, modellen har nøyaktig én flens for mye, og bare én er 40 mm eller tynnere.
+- Ett mål over overgang og flens: flensen er målet minus standardlengden på overgangen (ASME B16.9), når verken like flenser eller kapplengder gir svar.
+- Nøyaktig én flens har standardlengde, og alle ender etter den er like langt unna langs flensen: lengden regnes ut fra koordinatene og flagges. AI får likevel se etter målet først. Ellers røres ingenting.
+- Støtte eller gjennomføring uten mål gir én ny gjennomgang. PCF utelater støtter uten kjent plass og sier fra. Står støtten mellom to målte rør, er den med.
+- Pakning: står det siste punktet på en flens eller ventil, kan pakningen utenfor være med i koordinaten. Brukes bare når listen har nok pakninger, og alle retninger da gir samme tykkelse.
+- PCF: bend får varekode fra raden med samme vinkel (45 eller 90).
+- PASS: hvert punkt har test med oppdiktede tall, eldre tegninger er uendret.

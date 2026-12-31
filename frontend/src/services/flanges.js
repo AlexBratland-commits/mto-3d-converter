@@ -1,13 +1,33 @@
 import { getVector, normalizeComponentName, parseBendParts, resolveParent } from "./geometryEngine.js";
-import { parsePrimaryDN, PIPE_STANDARDS } from "./parseUtils.js";
+import { canonicalSizeKey, parsePrimaryDN, PIPE_STANDARDS } from "./parseUtils.js";
 import { straightRuns } from "./cutCheck.js";
-import { elbowReach } from "./fittings.js";
+import { elbowReach, REDUCER_MM } from "./fittings.js";
 
 /* [FASE 6-FIKS] Flensene kontrollert mot materiallisten og mot hverandre. */
 const FACED = new Set(["Flange", "Spectacle Blind"]);
 const dnOf = (c) => parsePrimaryDN(c.size_dn_nps || c.size);
 const heading = (c) => String(c.direction || "").trim().toUpperCase();
 export const isGasket = (r) => /^gasket|\bGSK\b|\bGASKET\b|SEAL RING/i.test(`${r.component || ""} ${r.description || ""}`) && !/bolt/i.test(r.component || "");
+
+/** [FASE 6-FIKS] Flens på grenrør («6x3/4" NIPPO FLG») er en flens i grenens størrelse. */
+export function withBranchFlangeSize(r) {
+  const size = String(r.size_dn_nps || r.size || "").match(/^DN\d+\s*x\s*(DN\d+)$/i);
+  return size && /NIPP?O[\s-]*FL/i.test(`${r.component || ""} ${r.description || ""}`) ? { ...r, component: "Flange", size_dn_nps: size[1].toUpperCase(), ...(r.size ? { size: size[1].toUpperCase() } : {}), _branchFlange: r.size_dn_nps || r.size } : r;
+}
+
+/** Samme navn og størrelse i modellen som i listen. Bare når listen gir ett svar. */
+export function nameFromList(items, rows = []) {
+  const branch = new Map(rows.filter((r) => r._branchFlange).map((r) => [String(r._branchFlange).replace(/\s/g, "").toUpperCase(), r.size_dn_nps]));
+  const out = items.map((c) => { const s = c.component === "Flange" ? branch.get(String(c.size_dn_nps || "").replace(/\s/g, "").toUpperCase()) : null; return s ? { ...c, size_dn_nps: s } : c; });
+  const wanted = (type, dn) => rows.filter((r) => normalizeComponentName(r.component) === type && canonicalSizeKey(r.size_dn_nps) === dn).reduce((n, r) => n + (Number(r.quantity) || 1), 0);
+  const drawn = (type, dn) => out.filter((c) => c.component === type && canonicalSizeKey(c.size_dn_nps) === dn);
+  new Set(rows.filter((r) => normalizeComponentName(r.component) === "Spectacle Blind").map((r) => canonicalSizeKey(r.size_dn_nps))).forEach((dn) => {
+    const flanges = drawn("Flange", dn), thin = flanges.filter((c) => Number(c.dimension_text) > 0 && Number(c.length_mm) <= 40);
+    if (wanted("Spectacle Blind", dn) - drawn("Spectacle Blind", dn).length !== 1 || flanges.length - wanted("Flange", dn) !== 1 || thin.length !== 1) return;
+    out[out.indexOf(thin[0])] = { ...thin[0], component: "Spectacle Blind" };
+  });
+  return out;
+}
 
 function family(components) {
   const byId = new Map(components.map((c) => [String(c.id), c]));
@@ -122,6 +142,14 @@ export function withFlangeLengths(items, rows, place) {
     }).filter((r) => r.n);
     const mm = flangeFromCuts(runs, listed("Pipe", dn), 2.5 * (PIPE_STANDARDS.find((s) => Number(s.dn) === dn)?.od_mm || 0)); // ingen sveiseflens er lengre enn det
     if (mm) items.filter((c) => c.component === "Flange" && dnOf(c) === dn && !(Number(c.dimension_text) > 0)).forEach((c) => { if (!own.has(String(c.id))) own.set(String(c.id), mm); });
+  });
+  // [FASE 6-FIKS] Ett mål over overgang og flens. Overgangen har fast lengde etter ASME B16.9.
+  hosted.forEach((f) => {
+    const r = byId.get(String(f._flangeHost));
+    if (r.component !== "Reducer" || own.has(String(f.id)) || f._lengthSource === "equal_flange" || hosted.filter((x) => x._flangeHost === f._flangeHost).length !== 1) return;
+    const dns = (String(r.size_dn_nps || "").match(/\d+/g) || []).map(Number), rest = Number(r.length_mm) - (REDUCER_MM[Math.max(...dns)] || Infinity);
+    const od = PIPE_STANDARDS.find((s) => Number(s.dn) === dnOf(f))?.od_mm || 0;
+    if (dns.length === 2 && rest >= 30 && rest <= 2.5 * od) own.set(String(f.id), rest);
   });
   // Ytterst på en annen flens sitter det gjerne en blindflens, og den har en annen lengde.
   const { parentOf, childrenOf } = family(items);

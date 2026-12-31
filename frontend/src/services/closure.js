@@ -1,5 +1,5 @@
 import { getVector } from "./geometryEngine.js";
-import { normalizeSizeToDN, parsePrimaryDN } from "./parseUtils.js";
+import { normalizeSizeToDN, parsePrimaryDN, PIPE_STANDARDS } from "./parseUtils.js";
 import { checkCuts } from "./cutCheck.js";
 import { checkStructure, controlPoints, expandMeasures, pathFinder, placeRoute, TOLERANCE_MM } from "./routePlacement.js";
 
@@ -22,7 +22,9 @@ export function withInchSizes(items) {
     if (!/^\d+(?:\/\d+)?(?:x\d+(?:\/\d+)?)?$/i.test(size)) return c;
     const parent = byId.get(String(c.connects_from ?? "").replace("BRANCH:", ""));
     const [main, branch] = size.split(/x/i).map((s) => normalizeSizeToDN(`${s}"`));
-    if (!parent || !/^DN/.test(main) || parsePrimaryDN(parent.size_dn_nps) !== parsePrimaryDN(main)) return c;
+    const on = parsePrimaryDN(parent?.size_dn_nps);
+    // [FASE 6-FIKS] En overgang kan også stå med den minste enden mot røret.
+    if (!parent || !/^DN/.test(main) || (on !== parsePrimaryDN(main) && !(c.component === "Reducer" && /^DN/.test(branch || "") && on === parsePrimaryDN(branch)))) return c;
     const known = { ...c, size_dn_nps: !branch || branch === main ? main : `${main}x${branch}` };
     byId.set(String(c.id), known); // [FASE 6-FIKS] neste del måles mot den tolkede størrelsen
     return known;
@@ -160,6 +162,30 @@ function swapAtBend(items, endpoints) {
     return ref && known.every((k) => offset(k).every((v) => !Number.isFinite(v) || off0(v)));
   });
   return fits.length === 1 ? fits[0] : null;
+}
+
+/** [FASE 6-FIKS] Én flens uten lest mål er det eneste ukjente. Da sier koordinatene hvor lang den er, med pakningene i. */
+export function withFlangeFromEnds(items, endpoints) {
+  const placed = placeRoute(items), open = placed.filter((c) => c._estimatedLength);
+  const { known, ref, offset } = controlPoints(placed, endpoints), [f] = open;
+  if (open.length !== 1 || f.component !== "Flange" || !ref || known.length < 2) return items;
+  const vec = getVector(f.direction), path = pathFinder(placed);
+  if (!vec || vec.filter(Boolean).length !== 1) return items;
+  // Avstanden regnes langs flensen. Punkter før den skal stemme fra før, punkter etter skal være like langt unna.
+  const after = (k) => path(k.c).includes(f) && !(k.c === f && k.s === "start");
+  if (after(ref)) return items;
+  const along = [];
+  for (const k of known) {
+    const off = offset(k);
+    if (off.some((v, i) => Number.isFinite(v) && !off0(v) && !(vec[i] && after(k)))) return items;
+    const axis = vec.findIndex(Boolean);
+    if (after(k) && Number.isFinite(off[axis])) along.push(off[axis] * vec[axis]);
+  }
+  if (!along.length || Math.max(...along) - Math.min(...along) > 5) return items;
+  const by = Math.min(...along), length_mm = Math.round(Number(f.length_mm) + by);
+  const od = PIPE_STANDARDS.find((s) => Number(s.dn) === parsePrimaryDN(f.size_dn_nps))?.od_mm;
+  if (by <= TOLERANCE_MM || !od || length_mm > 2.5 * od) return items;
+  return items.map((c) => (String(c.id) === String(f.id) ? { ...flag(c, `${length_mm} mm er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Pakninger kan være med i tallet. Kontroller`), length_mm, dimension_text: null, _lengthSource: "coordinates" } : c));
 }
 
 /** Bendene rundt et skrått rør får retning fra naborørene. Selve det skrå røret styres av `skew`. */

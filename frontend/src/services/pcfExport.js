@@ -124,7 +124,7 @@ export function toPcf(source = []) {
     const sub = /^[A-Z0-9]{4}$/.test(clean(c.sub_type)) ? clean(c.sub_type) : null;
     let key = KEY[p.component] || "MISC-COMPONENT", skey = sub;
     if (p.gone) return;
-    if (p.component === "Support") { key = "SUPPORT"; point("CO-ORDS", { p: p.a, dn: p.dn }); }
+    if (p.component === "Support") { /* [FASE 6-FIKS] */ if (c._unplaced && !source.some((q) => q.component === "Pipe" && String(q.connects_from) === String(c.id))) { warn(c, "mangler mål, så plassen er ukjent. Utelatt."); return; } key = "SUPPORT"; point("CO-ORDS", { p: p.a, dn: p.dn }); }
     else if (p.component === "Weldlet") {
       if (!p.centre) return;
       key = "OLET"; out.push(`CENTRE-POINT ${xyz(p.centre)}`); point("BRANCH1-POINT", p.branches[0]); skey ||= "WTBW";

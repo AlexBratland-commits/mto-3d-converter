@@ -26,26 +26,36 @@ function listedThickness(rows, dn, answers) {
  * som pakningene er tykke (inntil 5 mm). Tykkelsen regnes ut bare når alle retninger gir samme svar, ellers røres ingenting.
  */
 export function addGaskets(items, endpoints, rows = []) {
+  const out = solve(items, endpoints, rows, false);
+  return out === items ? solve(items, endpoints, rows, true) : out;
+}
+
+/** `outer`: siste punkt på tegningen kan ligge på yttersiden av pakningen i enden. */
+function solve(items, endpoints, rows, outer) {
   const placed = placeRoute(items), joints = flangeJoints(placed), listed = listedGaskets(rows);
   if (!joints.length) return items;
   const { known, ref, full, offset } = controlPoints(placed, endpoints);
   const path = pathFinder(placed), answers = [];
   const dns = new Set();
+  const beyond = new Set();
   let loose = false, most = 0;
   for (const k of ref ? known.filter((x) => x !== ref && full(x)) : []) {
     const route = path(k.c), from = path(ref.c);
     if (ref.s !== "start" || !route.includes(ref.c) || from.length > 1) continue; // bare ruter som går fra utgangspunktet
     const between = joints.filter((j) => route.includes(j.c));
     const sum = [0, 0, 0];
+    const facing = outer && k.s === "end" && ["Valve", "Flange"].includes(k.c.component) && between.some((j) => j.c === k.c || j.p === k.c) && getVector(k.c.direction);
+    if (facing) { facing.forEach((v, i) => { sum[i] += v; }); beyond.add(k.c); }
     most = Math.max(most, between.length);
     between.forEach((j) => { getVector(j.c.direction).forEach((v, i) => { sum[i] += v; }); dns.add(j.dn); });
     const off = offset(k);
     if (!between.length || off.some((v, i) => !sum[i] && Math.abs(v) > GAP_MM)) return items;
     off.forEach((v, i) => { if (sum[i]) answers.push({ t: v / sum[i], n: Math.abs(sum[i]) }); else if (Math.abs(v) > 1) loose = true; });
   }
-  const enough = [...dns].every((dn) => listed.get(dn) >= joints.filter((j) => j.dn === dn).length);
+  const enough = [...dns].every((dn) => listed.get(dn) >= joints.filter((j) => j.dn === dn).length + beyond.size);
+  if (outer && (!beyond.size || loose || answers.length < 2)) return items; // svakere bevis, så alt må stemme
   if (!answers.length || dns.size !== 1 || !enough) return items;
-  const thickness = thicknessFrom(answers, loose, most) ?? listedThickness(rows, [...dns][0], answers);
+  const thickness = outer ? (answers.every((a) => Math.abs(a.t - answers[0].t) <= 0.3) ? answers[0].t : null) : thicknessFrom(answers, loose, most) ?? listedThickness(rows, [...dns][0], answers);
   if (!(thickness >= 1 && thickness <= 5)) return items;
   const after = new Set(joints.filter((j) => dns.has(j.dn)).map((j) => String(j.c.id)));
   return items.map((c) => (after.has(String(c.id)) ? { ...c, _gasket_mm: Math.round(thickness * 10) / 10 } : c));
