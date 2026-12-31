@@ -244,3 +244,12 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Prosessdata viser siden som sist ble lest med AI. Digitale filer viser første side som før.
 - AI-instruksen: les hvert mål på små grener, og sett delene i rekkefølge fra hovedrøret.
 - PASS: ventilen beholder lest mål i 3D, sluttpunktet er uendret, 100 i antallskolonnen gir ikke «99 mangler».
+
+## 6e PCF som kan brukes: flenser, pakninger, koordinater og materiale
+- Flens uten eget mål får lengden til like flenser på samme tegning når minst to er lest og er enige (±2 mm). Mål fra hjørnet av et bend trekkes for standardbendet. Ellers standardmål som før.
+- Ventil som materiallisten sier har sveiseender (BE, BW, SW) kan ikke ha flens på seg. Slutter grenen med ett rørstykke eller en nippel, flyttes flensene til enden og flagges. Ellers flyttes ingenting.
+- Flere flensskjøter i modellen enn pakninger i listen for samme størrelse varsles, og AI får se på stedet på nytt.
+- Pakninger får plass bare når koordinatene viser det: samme tykkelse (1,5–5 mm) i alle retninger med skjøt, minst to skjøter, ikke flere skjøter enn listen har pakninger. Ellers utelates de.
+- PCF: pakning skrives som GASKET, nippel som PIPE. Koordinatene er de ekte når tegningen har dem. Linjenummer, rørklasse, revisjon, beskrivelse, materiale og varekode hentes fra listen bare når ett svar er mulig.
+- 3D-visning og tabell beholder lokale koordinater.
+- PASS: sluttpunktet treffer koordinatene, PCF leses inn igjen uten løse deler, tegninger uten koordinater får ingen pakning, eldre tegninger er uendret.

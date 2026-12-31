@@ -3,6 +3,8 @@ import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
+import { moveFlangesOffWeldedValves } from "./flanges.js";
+import { addGaskets } from "./gaskets.js";
 import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints } from "./routePlacement.js";
 
 /* ================================================================
@@ -180,7 +182,8 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem);
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed, facts.dimensions);
-    const base = closeRoute(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), answer.json?.endpoints, lom); // [FASE 5-FIKS]
+    const ordered = moveFlangesOffWeldedValves(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom); // [FASE 6-FIKS]
+    const base = addGaskets(closeRoute(ordered, answer.json?.endpoints, lom), answer.json?.endpoints, lom);
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg);

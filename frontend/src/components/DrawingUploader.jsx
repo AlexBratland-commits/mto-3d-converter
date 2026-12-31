@@ -152,6 +152,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       const compared = own.map((r) => (r.size_dn_nps ? r : { ...r, size_dn_nps: parsed.find((c) => c.item_no && c.item_no === String(r.item_no))?.size_dn_nps || r.size_dn_nps }));
       const { components, diagnostics } = analyzePcf(parsed, [], compared);
       diagnostics.drawingNotes = [...warnings, ...off];
+      if (active.coordinates?.length && originKey === "local") diagnostics.origin = origin; // [FASE 6-FIKS] ekte koordinater i PCF
       onResult(withInsulation(components, lomRows, active, pages), diagnostics, compared);
       notify(`${components.length} deler lest fra tegningen uten AI. ${checks.length - off.length} av ${checks.length} kontroller stemmer.`, off.length ? "bad" : "ok");
       onGoTo("model");

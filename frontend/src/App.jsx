@@ -16,6 +16,7 @@ import ProcessPanel from "./components/ProcessPanel";
 import DiagnosticsPanel from "./components/DiagnosticsPanel";
 import ProjectManager from "./components/ProjectManager";
 import { toCad, toView } from "./services/cadSegments";
+import { withPcfData } from "./services/pcfData";
 import PCFEksport from "./components/PCFEksport";
 import DiffComparison from "./components/DiffComparison";
 import ResultsPanel from "./components/ResultsPanel";
@@ -180,6 +181,11 @@ export default function App() {
     const view = toView(components || []);
     return insulationOn ? view : view.map((c) => ({ ...c, _hideInsulation: true }));
   }, [components, insulationOn]);
+  // [FASE 6-FIKS] PCF får koordinatene, linjen og materialet fra tegningen. Visningen er uendret.
+  const pcfComponents = useMemo(() => {
+    const page = pages.find((p) => p.key === resultLom.find((r) => r.source_page)?.source_page);
+    return withPcfData(components, { endpoints: diagnostics.endpoints, origin: diagnostics.origin, rows: resultLom, process: page?.process });
+  }, [components, diagnostics, resultLom, pages]);
   const insulation = useMemo(() => insulationSummary(components || []), [components]);
   const exportStep = () => {
     const unknown = components.filter((c) => c.component !== "Support" && !parsePrimaryDN(c.size_dn_nps)).length;
@@ -303,7 +309,7 @@ export default function App() {
           </>
         ) : noModel)}
 
-        {view === "pcf" && (components ? <PCFEksport components={components} /> : noModel)}
+        {view === "pcf" && (components ? <PCFEksport components={pcfComponents} /> : noModel)}
         {view === "diff" && (
           <>
             <DiffComparison onDataA={setDiffA} onDataB={setDiffB} />

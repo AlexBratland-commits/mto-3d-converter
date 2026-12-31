@@ -44,6 +44,7 @@ For Valve, Flange og Reducer:
 - Følg små grener helt ut til siste del: nippel, slangekobling, plugg eller instrument.
 - SMÅ GRENER: Målene står tett, ofte med en hjelpelinje ut fra gruppen. Les hvert mål langs grenen (f.eks. 55, 90, 120 og 165) og legg det på delen det spenner over: Reducer, Valve eller Nipple. Målet fra midten av et T-stykke til første del er en egen Pipe. Spenner ett mål over en nippel med flens på, legg det på nippelen og la flensen være null.
 - REKKEFØLGE: Ta delene på grenen i den rekkefølgen de står på tegningen, fra hovedrøret og utover. Bruk posisjonsnumrene og materiallisten til å avgjøre hva hver del er.
+- FLENS PÅ RIKTIG DEL: En flens tegnes som korte tverrstreker. Sett den på den delen strekene faktisk står ved. En ventil med sveiseender (BE, BW, SW) i materiallisten har ingen flenser. Ytterst på en gren står ofte en flens og en blindflens rett etter hverandre: ta med begge.
 - Support: Går et eget mål fra starten av røret til støtten, legg det i "offset_mm" på støtten. Røret beholder hele sitt eget mål. Ikke del røret og ikke regn ut resten. Ellers null.
 - Er støtten målt fra forrige støtte og ikke fra rørets start, sett "offset_from" til id-en til den støtten. ALDRI legg sammen selv.
 - SKRÅTT RØR: Går røret på skrå (mellom 45°-bend, eller med et skravert felt ved siden av), les tallene på sidene av det skraverte feltet og legg dem i "skew" med hver sin retning (N, S, E, W, UP, DOWN). Tallet langs selve røret legges i "dimension_text" og "length_mm". Bruk nordpilen: følg siden av feltet parallelt med nord-, øst- eller høydeaksen.
@@ -115,7 +116,7 @@ Returner KUN dette JSON-objektet:
     "test_medium": null, "ped_category": null
   },
   "mto_items": [
-    { "item_no": "1", "quantity": 1, "component": "PIPE", "size_dn_nps": "DN250", "schedule": "40S", "rating": null, "material": "A358-S31803", "length_mm": 3000, "tag": null, "weight_kg": 180.5, "description": "<hele beskrivelsen ordrett, med størrelsen først>" }
+    { "item_no": "1", "quantity": 1, "component": "PIPE", "size_dn_nps": "DN250", "schedule": "40S", "rating": null, "material": "A358-S31803", "length_mm": 3000, "tag": null, "weight_kg": 180.5, "item_code": null, "description": "<hele beskrivelsen ordrett, med størrelsen først>" }
   ]
 }
 Tallene over er bare et eksempel på format. Kopier dem aldri.
@@ -127,6 +128,7 @@ REGLER:
 - Er en verdi utydelig eller ikke til stede: null. ALDRI gjett.
 - "size_dn_nps": hele størrelsen slik den står, f.eks. DN50xDN25, 8"x4", 14". Står kolonnen i tommer (N.S. INS), skriv tommetegn.
 - "description": skriv av raden tegn for tegn og begynn med størrelsen, f.eks. 6" ELB 90 LR. Les størrelsen på nytt for hver rad. Den er ofte en annen enn på raden over.
+- "item_code": varekoden i kodekolonnen (EMC / IDENT / COMMODITY CODE), skrevet av tegn for tegn. Finnes den ikke: null.
 - "weight_kg": tallet i vektkolonnen (WT / WEIGHT) når den finnes, ellers null.
 - Tittelfelt: verdi og etikett står i samme rute. Etiketten står over eller til venstre, men i små ruter for Sheet, Rev., Scale og Area Code kan den stå UNDER verdien. Ta aldri en verdi fra naboruten. Finner du ikke etiketten: null.
 - DES. PRESS. → design_pressure_barg (av "FV/200" brukes 200). TEST PRESS. → test_pressure_barg. DES. TEMP. min/max → min_temp_c og max_temp_c. OP. TEMP. → operating_temp_c. PIPE CLASSES → piping_class. INS. CLASSES/THK. → insulation_class og insulation_thickness_mm. PIPING INSULATION → insulation_spec. PROTECTIVE COATING → surface_spec. PAINT CODE → paint_system. HEAT TR. → heat_trace. LINE NO. → line_no. Drawing No. → document_no. Rev. → revision (ikke arkformatet, som A3).

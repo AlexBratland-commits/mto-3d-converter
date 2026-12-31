@@ -1,4 +1,5 @@
 import { checkCuts } from "./cutCheck.js";
+import { equalFlange, flangeJoints, listedGaskets } from "./flanges.js";
 import { estimateComponentLength, getVector, parseBendParts, resolveParent } from "./geometryEngine.js";
 import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils.js";
 
@@ -125,6 +126,15 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   byId.forEach((c, id) => {
     if (!IN_LINE.has(c.component) || isRead(c)) return;
     const size = estimateComponentLength(c.component, parsePrimaryDN(c.size_dn_nps) || 100);
+    // [FASE 6-FIKS] Like flenser på tegningen er lest. Da er lengden kjent, og røret ved siden av gir plass.
+    const equal = equalFlange(items, c, isRead), pipeHost = equal && [search(c, only), search(c, up)].find((h) => h && byId.get(h).component === "Pipe" && advance.get(h) - equal >= Number(byId.get(h).length_mm) / 2);
+    if (pipeHost) {
+      advance.set(id, equal);
+      advance.set(pipeHost, advance.get(pipeHost) - equal);
+      if (pipeHost === search(c, up)) byId.get(pipeHost)._innerFlange_mm = (byId.get(pipeHost)._innerFlange_mm || 0) + equal;
+      byId.set(id, { ...c, length_mm: equal, _lengthSource: "equal_flange" });
+      return;
+    }
     advance.set(id, size);
     // Rett etter et bend finnes det alltid et mål fra hjørnet. Er det ikke lest, må det synes.
     if (THIN.has(c.component) && byId.get(parentOf(c))?.component !== "Bend") {
@@ -157,9 +167,11 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   items.filter((c) => !parentOf(c)).forEach((root, chain) => {
     const queue = [{ id: String(root.id), at: [origin.x + chain * 3000, origin.y, origin.z], dir: null }];
     while (queue.length) {
-      const { id, at, dir } = queue.shift();
+      const { id, at: before, dir } = queue.shift();
       if (placed.has(id)) continue;
       const c = byId.get(id);
+      const gasket = getVector(c.direction)?.map((v) => v * (c._gasket_mm || 0)); // [FASE 6-FIKS] åpning til pakningen
+      const at = gasket ? before.map((v, i) => Math.round((v + gasket[i]) * 1000) / 1000) : before;
       const turn = c.component === "Bend" ? parseBendParts(c.direction) : null;
       let vec = getVector(c.direction) || getVector(dir) || [0, 0, 0];
       if (!vec[2]) vec = [vec[0], vec[1], slopeOf(c)];
@@ -248,8 +260,8 @@ export function checkEndpoints(components, endpoints) {
 }
 
 const AXES = ["x", "y", "z"];
-const NO_BRANCH = "Ingenting er tegnet på grenen til T-stykket", STACKED = "Står på samme punkt som en annen avgreining", ANGLE = "Retningen inn og ut gir", CUT = "Lengden passer ikke med noen kapplengde i materiallisten";
-const STRUCTURE = [NO_BRANCH, STACKED, ANGLE, CUT];
+const NO_BRANCH = "Ingenting er tegnet på grenen til T-stykket", STACKED = "Står på samme punkt som en annen avgreining", ANGLE = "Retningen inn og ut gir", CUT = "Lengden passer ikke med noen kapplengde i materiallisten", JOINT = "Flere flensskjøter enn pakninger i materiallisten";
+const STRUCTURE = [NO_BRANCH, STACKED, ANGLE, CUT, JOINT];
 const withoutStructureFlags = (c) => {
   const own = (r) => STRUCTURE.some((s) => r.includes(s));
   if (!c._reviewReasons?.some(own)) return c;
@@ -280,6 +292,16 @@ export function checkStructure(components, rows = []) {
     hints.push(`Avgreiningene ${name(a)} og ${name(b)} står på samme punkt. Det finnes et eget mål langs røret fram til hver av dem.`);
   }));
   if (pairs) notes.push(`${pairs} ${pairs === 1 ? "sted" : "steder"} står to avgreininger oppå hverandre, så minst én er feil plassert.`);
+
+  // [FASE 6-FIKS] Hver flensskjøt har en pakning i listen. Er det flere skjøter, sitter en flens feil.
+  const joints = flangeJoints(components);
+  listedGaskets(rows).forEach((listed, dn) => {
+    const own = joints.filter((j) => j.dn === dn);
+    if (listed === null || own.length <= listed) return;
+    own.flatMap((j) => [j.p, j.c]).filter((c) => c.component === "Flange").forEach((c) => reasons.set(c, [...new Set([reasons.get(c), JOINT].filter(Boolean))].join(". ")));
+    notes.push(`Modellen har ${own.length} flensskjøter i DN${dn}, men materiallisten har ${listed === 1 ? "en pakning" : `${listed} pakninger`}. Se om flensene sitter på riktig del.`);
+    hints.push(`Flensene i DN${dn} (${own.map((j) => `mellom del ${j.p.id} og del ${j.c.id}`).join(", ")}) gir flere flensskjøter enn det finnes pakninger i materiallisten. Se på tegningen hvilken del hver flens faktisk sitter på. En ventil med sveiseender (BE, BW, SW) har ingen flenser.`);
+  });
 
   // [FASE 5-FIKS] Et bend er 45 eller 90 grader. Gir retningene noe annet, er en av dem lest feil.
   const run = (c) => { const v = AXES.map((a) => c[`end_${a}`] - c[`start_${a}`]), n = Math.hypot(...v); return n > 1 ? v.map((x) => x / n) : null; };
@@ -335,7 +357,7 @@ export function routeNotes(all, endpoints, rows = []) {
 
 const MOVABLE = new Set(["Pipe", "Valve", "Reducer", "Nipple", ...THIN]);
 const shift = (c, by, keys) => ({ ...c, ...Object.fromEntries(keys.flatMap((k) => AXES.map((a, i) => [`${k}_${a}`, Math.round((Number(c[`${k}_${a}`]) + by[i]) * 1000) / 1000]))) });
-const move = (c, by) => {
+export const move = (c, by) => {
   const point = (p) => (Array.isArray(p) ? p.map((v, i) => v + by[i]) : p && Number.isFinite(p.x) ? { ...p, x: p.x + by[0], y: p.y + by[1], z: p.z + by[2] } : p);
   return { ...shift(c, by, ["start", "end"]), ...(c.centre ? { centre: point(c.centre) } : {}), ...(c.branch_points ? { branch_points: c.branch_points.map(point) } : {}) };
 };

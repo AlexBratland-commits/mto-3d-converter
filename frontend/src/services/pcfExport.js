@@ -1,5 +1,6 @@
 import { getVector } from "./geometryEngine.js";
 import { parsePrimaryDN, PIPE_STANDARDS } from "./parseUtils.js";
+import { joinParts } from "./cadSegments.js";
 import { degreesBetween, elbowReach, pointOf, teeReach } from "./fittings.js";
 
 /* ================================================================
@@ -20,7 +21,7 @@ const xyz = (p) => p.map(num).join(" ");
 const sizesOf = (c) => String(c.size_dn_nps || "").split(/\s*[x×]\s*/i).map((s) => parsePrimaryDN(s)).filter(Boolean);
 const EXACT = new Set(["pcf", "drawing"]);
 
-const KEY = { Pipe: "PIPE", Flange: "FLANGE", Valve: "VALVE", Cap: "CAP", Instrument: "INSTRUMENT", Gasket: "GASKET" };
+const KEY = { Pipe: "PIPE", Flange: "FLANGE", Valve: "VALVE", Cap: "CAP", Instrument: "INSTRUMENT", Gasket: "GASKET", Nipple: "PIPE" };
 const FLANGE_KEYS = [[/BLIND|\bBLD\b/i, "FLBL"], [/\bWN\b|WELD(ING)?[- ]?NECK/i, "FLWN"], [/\bSO\b|SLIP[- ]?ON/i, "FLSO"], [/\bSW\b|SOCKET/i, "FLSW"]];
 
 /** Rør som bare er delt av en støtte eller et målepunkt, er ett rør. Ekte rørstykker fra PCF og CAD beholdes. */
@@ -34,7 +35,17 @@ function mergePipes(parts, corners) {
   return out;
 }
 
-export function toPcf(components = []) {
+/** [FASE 6-FIKS] Åpningen mellom to flenser er en pakning. I filen er den en egen del mellom dem. */
+export function insertGaskets(components) {
+  const found = new Map(joinParts(components).slice(components.length).map((g) => [g.id, g]));
+  return components.flatMap((c) => {
+    const g = found.get(`${c.id}-pakning`);
+    return g ? [{ ...g, component: "Gasket", connects_from: c.connects_from, line_no: c.line_no }, { ...c, connects_from: g.id }] : [c];
+  });
+}
+
+export function toPcf(source = []) {
+  const components = insertGaskets(source);
   const warnings = [], warn = (c, text) => warnings.push(`${c.component} nr. ${c.id}: ${text}`);
   let parts = components.filter((c) => {
     if ([...pointOf(c, "start"), ...pointOf(c, "end")].every((v, i) => Number.isFinite(v) && c[["start_x", "start_y", "start_z", "end_x", "end_y", "end_z"][i]] != null)) return true;
@@ -128,7 +139,7 @@ export function toPcf(components = []) {
       let dns = [p.dn, p.dn];
       if (p.component === "Reducer") {
         key = /\bECC/i.test(`${c.description} ${c.sub_type}`) ? "REDUCER-ECCENTRIC" : "REDUCER-CONCENTRIC";
-        const side = (e) => parts.find((q) => q !== p && ["Pipe", "Flange", "Valve", "Bend", "Tee"].includes(q.component) && !q.gone && q.dn && (near(q.a, p[e]) || near(q.b, p[e])))?.dn;
+        const side = (e) => parts.find((q) => q !== p && ["Pipe", "Nipple", "Flange", "Valve", "Bend", "Tee"].includes(q.component) && !q.gone && q.dn && (near(q.a, p[e]) || near(q.b, p[e])))?.dn;
         const [big, small] = p.sizes, first = side("a"), last = side("b");
         dns = [first || (last === big ? small : big), last || (first === small ? big : small)];
         if (!first && !last) warn(c, "det er ukjent hvilken ende som er størst. Kontroller.");
@@ -153,7 +164,7 @@ export function toPcf(components = []) {
     lines.push(key, ...out.map((l) => `    ${l}`));
   };
   const names = [...new Set(parts.map((p) => clean(p.c.line_no)))];
-  names.forEach((name) => { lines.push(`PIPELINE-REFERENCE ${name || "MTO"}`); parts.filter((p) => clean(p.c.line_no) === name).forEach(write); });
+  names.forEach((name) => { const own = (f) => clean(parts.find((p) => clean(p.c.line_no) === name && p.c[f])?.c[f]); lines.push(`PIPELINE-REFERENCE ${name || "MTO"}`, ...[["PIPING-SPEC", own("piping_class")], ["REVISION", own("revision")]].filter(([, v]) => v).map(([k, v]) => `    ${k} ${v}`)); parts.filter((p) => clean(p.c.line_no) === name).forEach(write); });
   if (codes.size) { lines.push("MATERIALS"); codes.forEach((text, code) => lines.push(`ITEM-CODE ${code}`, `    DESCRIPTION ${text}`)); }
 
   const sizeless = parts.filter((p) => !p.dn && p.component !== "Support").length, open = components.filter((c) => c._needsReview).length;
