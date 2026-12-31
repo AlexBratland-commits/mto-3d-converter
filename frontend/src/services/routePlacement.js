@@ -365,12 +365,35 @@ export function checkStructure(components, rows = []) {
   return { notes, hints, oddBends: odd.map(({ c }) => String(c.id)), components: components.map((c) => (reasons.has(c) ? flag(c, reasons.get(c)) : c)) };
 }
 
+/** [FASE 6-FIKS] 6o: Rørene som ligger mellom to punkter med koordinater i rørets egen retning. Bare de er bekreftet av at endene stemmer. */
+function provenPipes(components, endpoints) {
+  const { known, ref } = controlPoints(components, endpoints), path = pathFinder(components), proven = new Set();
+  if (!ref) return proven;
+  const routes = known.map((k) => { const r = path(k.c); return { k, on: new Set(k.s === "end" ? r : r.slice(0, -1)), root: r[0] }; });
+  components.filter((c) => c.component === "Pipe").forEach((c) => {
+    const axes = AXES.flatMap((a, i) => (Math.abs(c[`end_${a}`] - c[`start_${a}`]) > 1 ? [i] : []));
+    if (axes.length && axes.every((i) => { const at = routes.filter(({ k, root }) => Number.isFinite(k.real[i]) && root === path(c)[0]); return at.some((r) => r.on.has(c)) && at.some((r) => !r.on.has(c)); })) proven.add(String(c.id));
+  });
+  return proven;
+}
+
+/** Kapplengdene mot modellen, uten strekk som koordinatene har bekreftet. */
+export function cutFindings(components, endpoints, rows) {
+  const proof = checkEndpoints(components, endpoints), found = checkCuts(components, rows);
+  const proven = proof.checked && !proof.notes.length ? provenPipes(components, endpoints) : new Set();
+  return { ...found, bad: found.bad.filter((r) => !(r.allowance && r.pipes.every((p) => proven.has(String(p.id))))) };
+}
+
+export const cutHints = ({ trusted, bad, left }) => [
+  ...(trusted ? bad.map((r) => `Strekket med del ${r.pipes.map((p) => p.id).join(", ")} er ${Math.round(r.length)} mm, og det passer ikke med noen kapplengde i materiallisten. Les målene på det på nytt.`) : []),
+  ...left.map((p) => `Materiallisten har et rør DN${p.dn} på ${p.mm} mm som ikke finnes i ruten din. Et rør eller et mål kan være hoppet over.`),
+];
+
 /** Alle meldinger om målene i en AI-lest rute, regnet ut fra delene slik de står nå. */
 export function routeNotes(all, endpoints, rows = []) {
   const checked = checkStructure(all.map(withoutStructureFlags), rows), structure = checked.notes;
   // [FASE 6-FIKS] Strekkene mot kapplengdene. Regnes på nytt når en lengde rettes.
-  const proof = checkEndpoints(checked.components, endpoints), found = checkCuts(checked.components, rows);
-  const cuts = proof.checked && !proof.notes.length ? { ...found, bad: found.bad.filter((r) => !r.allowance) } : found, ids = (runs) => new Set(cuts.trusted ? runs.flatMap((r) => r.pipes.map((p) => String(p.id))) : []);
+  const cuts = cutFindings(checked.components, endpoints, rows), ids = (runs) => new Set(cuts.trusted ? runs.flatMap((r) => r.pipes.map((p) => String(p.id))) : []);
   const good = ids(cuts.good), bad = ids(cuts.bad);
   const components = checked.components.map(({ _cutOk: _c, ...c }) => (bad.has(String(c.id)) && !c._approved ? flag(c, CUT) : good.has(String(c.id)) ? { ...c, _cutOk: true } : c));
   const ends = checkEndpoints(components, endpoints);
@@ -388,6 +411,7 @@ export function routeNotes(all, endpoints, rows = []) {
     ...(blank ? [`${blank} rør mangler mål og er ikke tegnet, så delene etter ${blank === 1 ? "det" : "dem"} står for tett. Skriv inn lengden i tabellen.`] : []),
     ...structure,
     ...(bad.size ? [`${cuts.bad.length} ${cuts.bad.length === 1 ? "rett strekk" : "rette strekk"} passer ikke med kapplengdene i materiallisten: ${cuts.bad.map((r) => Math.round(r.length)).join(", ")} mm fra hjørne til hjørne. ${cuts.matched} av ${cuts.total} passer.`] : []),
+    ...(cuts.left.length ? [`${cuts.left.length === 1 ? "Et rør" : `${cuts.left.length} rør`} i materiallisten finnes ikke igjen i modellen: ${cuts.left.map((p) => `DN${p.dn}, ${p.mm} mm`).join("; ")}. Et mål kan være hoppet over, eller røret hører til en støtte.`] : []),
     ...(loose ? [`${loose} ${loose === 1 ? "støtte mangler" : "støtter mangler"} mål, så plasseringen er usikker. Rørene påvirkes ikke.`] : []),
     ...(decks ? [`${decks} ${decks === 1 ? "gjennomføring mangler" : "gjennomføringer mangler"} mål, så plasseringen er usikker. Rørene påvirkes ikke.`] : []),
     ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),

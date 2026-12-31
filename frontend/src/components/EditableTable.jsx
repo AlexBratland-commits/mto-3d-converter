@@ -1,7 +1,7 @@
 import { ocrKey } from "../services/ocrCheck";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { getPipeDimensions } from "../services/parseUtils";
-import { reviewReasons as reasons } from "../services/marks"; // [FASE 6-FIKS]
+import { reviewReasons as reasons, isGuess } from "../services/marks"; // [FASE 6-FIKS]
 
 // Hjelpefunksjon for å finne retning på ny rad
 const DIRECTION_VECTORS = {
@@ -169,7 +169,7 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
 
   // [FASE 3d] Kolonnene følger innholdet: MTO-rader viser materiale og tag, 3D-rader viser koordinater.
   const has = (field) => data.some((r) => r && r[field] !== undefined && r[field] !== null && r[field] !== "");
-  const reviewCount = data.filter((r) => r._needsReview || r._needsLengthReview || r._suspiciousLength).length;
+  const reviewCount = data.filter((r) => r._needsReview || r._needsLengthReview || isGuess(r)).length;
   const pages = new Set(data.map((r) => r.source_page_label).filter(Boolean));
   const COORDS = ["start_x", "start_y", "start_z", "end_x", "end_y", "end_z"];
   const columns = [

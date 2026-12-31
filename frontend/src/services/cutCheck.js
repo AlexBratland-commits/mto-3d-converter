@@ -9,7 +9,7 @@ import { degreesBetween, elbowReach as standardReach, pointOf, teeReach, vectorO
 
 const GAP_MM = 8;      // rotåpninger per rør
 const NO_PIPE_MM = 10; // to deler rett mot hverandre
-const MIN_RUNS = 5, MIN_SHARE = 0.7;
+const MIN_RUNS = 5, MIN_SHARE = 0.7, MIN_LEFT = 4;
 const PASSES = new Set(["Support", "DeckPenetration", "Instrument", "Weldlet"]);
 // [FASE 6-FIKS] DN20-bend er 38 mm i ny og 29 mm i eldre standard. Da kan kapplengden ikke kontrolleres.
 const elbowReach = (dn, degrees) => (dn === 20 ? null : standardReach(dn, degrees));
@@ -96,13 +96,16 @@ function assign(options, forced = -1) {
   return steps > 20000 ? null : best;
 }
 
+/** [FASE 6-FIKS] 6o: Størrelser der listen har en støttefot. `_footSize` settes når raden for foten er tatt ut av listen. */
+export const footSizes = (rows) => new Set(rows.filter((r) => r._footSize || /TRUNNION|BASE ?PLATE|DUMMY|\bSHOE\b/i.test(`${r.component} ${r.description || ""}`)).map((r) => parsePrimaryDN(r.size_dn_nps || r.size)));
+
 export function checkCuts(components, rows = []) {
-  const none = { trusted: false, matched: 0, total: 0, good: [], bad: [] };
+  const none = { trusted: false, matched: 0, total: 0, good: [], bad: [], left: [] };
   const pieces = rows.filter((r) => normalizeComponentName(r.component) === "Pipe" && Number(r.length_mm) > 0 && !(Number(r.quantity) > 1) && !r.length_ambiguous)
     .map((r) => ({ dn: parsePrimaryDN(r.size_dn_nps || r.size), mm: Number(r.length_mm) }));
   if (pieces.length < MIN_RUNS) return none;
-  const runs = straightRuns(components).filter((r) => r.cut !== null);
-  if (runs.length < MIN_RUNS) return none;
+  const all = straightRuns(components), runs = all.filter((r) => r.cut !== null);
+  if (runs.length < MIN_LEFT) return none;
 
   const optionsFor = (extra) => runs.map(({ dn, cut }) => {
     if (Math.abs(cut) < NO_PIPE_MM) return [[]];
@@ -123,8 +126,15 @@ export function checkCuts(components, rows = []) {
     if (n !== null && n >= matched + 2) { options = o; matched = n; }
   });
   const fits = options.map((o, i) => (o.length ? assign(options, i) === matched : false));
+  // [FASE 6-FIKS] 6o: Passer alle strekk i en størrelse, men en kapplengde ikke kan brukes av noen av dem, mangler et rør.
+  // Foten på en støtte kappes av rør i listen, men er ikke en del av linjen. Da kan vi ikke vite hvilket rør som er til overs.
+  const footed = footSizes(rows);
+  const whole = (dn) => !footed.has(dn) && all.every((r) => r.dn !== dn || r.cut !== null) && components.every((c) => c.component !== "Pipe" || Number(c.length_mm) > 0 || parsePrimaryDN(c.size_dn_nps) !== dn) && runs.some((r) => r.dn === dn) && runs.every((r, i) => r.dn !== dn || fits[i]);
+  const usable = (piece) => options.some((o, i) => o.some((rows) => rows.includes(piece) && assign(options.map((x, n) => (n === i ? [rows] : x)), i) === matched));
+  const left = matched / runs.length >= MIN_SHARE ? pieces.filter((p, i) => whole(p.dn) && !usable(i)) : [];
+  if (runs.length < MIN_RUNS) return { ...none, left };
   return {
-    trusted: matched / runs.length >= MIN_SHARE, matched, total: runs.length,
+    left, trusted: matched / runs.length >= MIN_SHARE, matched, total: runs.length,
     // [FASE 6-FIKS] Et rør med feltsveis har ofte tillegg i listen. Det kan også være en lesefeil, så koordinatene avgjør.
     good: runs.filter((_, i) => fits[i]), bad: runs.filter((_, i) => !fits[i]).map((r) => (extras.some((o) => o[runs.indexOf(r)].length) ? { ...r, allowance: true } : r)),
   };

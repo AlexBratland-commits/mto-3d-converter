@@ -112,11 +112,14 @@ export function placeMark(components, id, mm, from = "start") {
   return components.map((c) => (c === mark ? placed : bare(c.connects_from) === String(mark.id) ? { ...c, connects_from: String(c.connects_from).startsWith("BRANCH:") ? `BRANCH:${bare(mark.connects_from)}` : mark.connects_from } : c));
 }
 
+/** [FASE 6-FIKS] Et rundt tall som er skrevet av og passer med kapplengden, er ikke gjettet. */
+export const isGuess = (r) => !!r._suspiciousLength && !(r._cutOk && Number(r.dimension_text) === Number(r.length_mm));
+
 /** Hvorfor en rad må kontrolleres. Tabellen og kontrollisten bruker samme svar. */
 export const reviewReasons = (r) => [
   ...(r._reviewReasons || []),
   ...(r._needsLengthReview ? ["Lengde mangler eller er usannsynlig"] : []),
-  ...(r._suspiciousLength ? ["Rundt tall, kan være gjettet av modellen"] : []),
+  ...(isGuess(r) ? ["Rundt tall, kan være gjettet av modellen"] : []),
 ];
 
 /** Et mål som ikke er lest, kan ikke godkjennes. Det må skrives inn. */

@@ -337,3 +337,10 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Ingen kode i siden selv åpner filer med `xlsx`. Der brukes pakken bare til å lage filer.
 - `npm audit` melder fortsatt fra om pakken. Isoleringen gjelder skaden en ondsinnet fil kan gjøre.
 - PASS: eksport og import gir samme rader i nettleseren, en fil som henger stoppes, og en fil som forsøker å endre felles objekter påvirker ikke siden.
+
+## 6o Stille feil skal fram
+- Et strekk som bare passer med monteringstillegg, er uten melding bare når hvert rør på det ligger mellom to punkter med koordinater i rørets retning. At andre ender stemmer, er ikke nok.
+- Er alle strekk i en størrelse kontrollert og passer, men en kapplengde i samme størrelse ikke kan brukes av noe strekk, mangler et rør i modellen. Det meldes med størrelse og lengde. Kan ett strekk i størrelsen ikke kontrolleres, eller har listen en støttefot (trunnion, base plate, sko) i størrelsen, sies ingenting.
+- Begge deler sendes også med når AI ser på nytt. Kapplengder endrer fortsatt aldri et mål.
+- Et rundt tall AI har skrevet av fra tegningen, og som står på et strekk der kapplengden passer, skal ikke meldes som mulig gjettet.
+- PASS: måleprøven med én AI-feil om gangen gir færre stille feil, riktige ruter får ingen nye meldinger, og kundetegningene er uendret.

@@ -1,12 +1,13 @@
+import { footSizes } from "./cutCheck.js";
 import { closeRoute, withFlangeFromEnds, withInchSizes } from "./closure.js";
-import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
+import { canonicalSizeKey, normalizeSizeToDN, parsePrimaryDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
 import { dropFlangeBeforePlug, moveFlangesOffWeldedValves, nameFromList, nippoFromBranch, withBranchFlangeSize, withFlangeLengths } from "./flanges.js";
 import { addGaskets } from "./gaskets.js";
 import { getMarksPrompt, getPlacesPrompt, readNumbers, readPlaces, withMarkAnswer } from "./marks.js";
-import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints } from "./routePlacement.js";
+import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints, cutFindings, cutHints } from "./routePlacement.js";
 
 /* ================================================================
    [FASE 3b] Analysekjeden, flyttet ut av DrawingUploader.jsx slik at UI og
@@ -102,10 +103,11 @@ export const mergeAndCalculate = (lomItems, routeItems, originPoint) => {
 // Påsveiste deler og låser inngår i MTO-en, men modelleres ikke i 3D. De skal derfor ikke
 // etterlyses som «mangler i tegning» eller telle i nevneren for komponentscoren.
 export function modelledItems(items = []) {
+  const feet = footSizes(items); // [FASE 6-FIKS] 6o: foten tas ut, men kapplengdene må vite om den
   return items.filter((i) => {
     const type = normalizeComponentName(i.component);
     return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB", "Blindnav"].includes(type) && !/BASE ?PLATE/i.test(i.component || "") && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
-  }).map(withBranchFlangeSize); // [FASE 6-FIKS]
+  }).map(withBranchFlangeSize).map((i) => (feet.has(parsePrimaryDN(i.size_dn_nps)) ? { ...i, _footSize: true } : i)); // [FASE 6-FIKS]
 }
 
 // Måltall fra tekstlaget er eksakte. En AI-lengde som ikke finnes der er feillest eller
@@ -192,7 +194,8 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg || (c._lengthSource === "coordinates" && ["Flange", "Spectacle Blind"].includes(c.component)));
     const unplaced = result.components.filter((c) => c._unplaced).length;
-    const structure = checkStructure(result.components, lom);
+    const checked = checkStructure(result.components, lom);
+    const structure = { ...checked, hints: [...checked.hints, ...cutHints(cutFindings(result.components, answer.json?.endpoints, lom))] }; // [FASE 6-FIKS] 6o
     return { ...answer, observed, dims, base, result, ends, structure, guessed, unplaced, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
   };
   let run = build(await ask(prompt, "MTO 3D - Rute"));
