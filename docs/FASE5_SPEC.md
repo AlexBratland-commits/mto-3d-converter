@@ -285,3 +285,12 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Støtte, gjennomføring, olet og andre deler uten lengde er merker og er ikke med i filen.
 - Lokale koordinater beholdes. Ventil har rørets diameter, fordi ventilhuset ikke er målt på tegningen.
 - PASS: et uavhengig CAD-bibliotek leser filen, alle legemer er lukkede og gyldige, volum og ytre mål stemmer med fasit.
+
+## 6i Mål på feil side av bend, brilleblind, plugg og ventilflenser
+- Inntil tre rør etter hverandre kan flyttes til andre siden av et bend, også ved to bend samtidig. Kravet er at alle koordinatene da stemmer, og at bare én løsning finnes. En løsning med ett bend går foran. To bend krever minst to avvik. Rekkefølgen fra hjørnet beholdes, og en sveiseåpning blir aldri liggende alene inntil bendet. Raden flagges.
+- Mangler listen en flens, men har en brilleblind i samme størrelse: en umålt flens ytterst mot en annen flens er brilleblinden. Bare når nøyaktig én passer. Tykkelsen kan regnes ut fra koordinatene som for flens, høyst 40 mm.
+- Ventil med sveise- eller gjengeender i listen og plugg rett etter: en umålt flens mellom dem fjernes, og ventilen flagges. En enslig flens der har ingen motflens.
+- Brilleblindens tykkelse regnes ut når alle andre koordinater stemmer innen 5 mm. Svaret må være 6–40 mm og flagges.
+- Nipoflange lest som olet + rør + flens: røret er nipoflangen når listen har nøyaktig én nipoflange, modellen har nøyaktig én olet for mye og én flens for lite i størrelsen, og bare én gren har dette mønsteret. Raden flagges.
+- STEP: ventil mot en flens får skive etter B16.5 i den enden. Ventilhus, spindel og ratt står ikke på tegningen og tegnes ikke.
+- PASS: hvert punkt har test med oppdiktede tall, flertydige tilfeller røres ikke, eldre tegninger er uendret, og ventilen er et gyldig legeme i et uavhengig CAD-bibliotek.

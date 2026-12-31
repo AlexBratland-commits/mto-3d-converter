@@ -3,7 +3,7 @@ import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
-import { moveFlangesOffWeldedValves, nameFromList, withBranchFlangeSize, withFlangeLengths } from "./flanges.js";
+import { dropFlangeBeforePlug, moveFlangesOffWeldedValves, nameFromList, nippoFromBranch, withBranchFlangeSize, withFlangeLengths } from "./flanges.js";
 import { addGaskets } from "./gaskets.js";
 import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints } from "./routePlacement.js";
 
@@ -182,12 +182,12 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem);
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed, facts.dimensions);
-    const ordered = moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom); // [FASE 6-FIKS]
+    const ordered = nippoFromBranch(dropFlangeBeforePlug(moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom), lom), lom); // [FASE 6-FIKS]
     const sized = (list) => withFlangeLengths(list, lom, placeRoute);
     const base = addGaskets(withFlangeFromEnds(sized(closeRoute(sized(ordered), answer.json?.endpoints, lom)), answer.json?.endpoints), answer.json?.endpoints, lom);
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
-    const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg || (c._lengthSource === "coordinates" && c.component === "Flange"));
+    const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg || (c._lengthSource === "coordinates" && ["Flange", "Spectacle Blind"].includes(c.component)));
     const unplaced = result.components.filter((c) => c._unplaced).length;
     const structure = checkStructure(result.components, lom);
     return { ...answer, observed, dims, base, result, ends, structure, guessed, unplaced, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };

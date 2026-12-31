@@ -117,6 +117,14 @@ export function toStep(source = [], { fileName = "MTO_Export.stp", now = new Dat
       return;
     }
     if (p.component === "Weldlet" && odOf(p.sizes[1])) { straight(name, p.a, p.b, odOf(p.sizes[1]) / 2); return; }
+    if (p.component === "Valve") { // flensene på ventilen følger flensen den er skrudd til
+      const faceAt = (at) => { const f = parts.find((q) => q.component === "Flange" && !q.gone && q.dir && q.dn === p.dn && [q.a, q.b].some((x) => size(sub(x, at)) <= 7)); return f && flangeSize(f.dn, flangeClass(f.c.rating, f.c.description)); };
+      const [a, b] = [faceAt(p.a), faceAt(p.b)], [ta, tb] = [a?.thick || 0, b?.thick || 0];
+      if (ta + tb > 0 && ta + tb < 0.8 * p.len) {
+        keep(w.revolve(name, p.a, p.dir, [...(a ? [[0, a.od / 2], [ta, a.od / 2]] : []), [ta, r], [p.len - tb, r], ...(b ? [[p.len - tb, b.od / 2], [p.len, b.od / 2]] : [])]));
+        return;
+      }
+    }
     const flange = p.component === "Flange" ? flangeSize(p.dn, flangeClass(c.rating, c.description)) : null;
     if (p.component === "Flange" && !flange) note("class", c);
     if (!flange) { straight(name, p.a, p.b, r); return; }

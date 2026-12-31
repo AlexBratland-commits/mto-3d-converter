@@ -23,10 +23,36 @@ export function nameFromList(items, rows = []) {
   const drawn = (type, dn) => out.filter((c) => c.component === type && canonicalSizeKey(c.size_dn_nps) === dn);
   new Set(rows.filter((r) => normalizeComponentName(r.component) === "Spectacle Blind").map((r) => canonicalSizeKey(r.size_dn_nps))).forEach((dn) => {
     const flanges = drawn("Flange", dn), thin = flanges.filter((c) => Number(c.dimension_text) > 0 && Number(c.length_mm) <= 40);
-    if (wanted("Spectacle Blind", dn) - drawn("Spectacle Blind", dn).length !== 1 || flanges.length - wanted("Flange", dn) !== 1 || thin.length !== 1) return;
-    out[out.indexOf(thin[0])] = { ...thin[0], component: "Spectacle Blind" };
+    if (wanted("Spectacle Blind", dn) - drawn("Spectacle Blind", dn).length !== 1 || flanges.length - wanted("Flange", dn) !== 1) return;
+    // [FASE 6-FIKS] Uten lest tykkelse: den ytterste flensen mot en annen flens.
+    const { parentOf, childrenOf } = family(out);
+    const outer = flanges.filter((c) => !(Number(c.dimension_text) > 0) && !childrenOf(c).length && parentOf(c)?.component === "Flange");
+    const [found, ...more] = thin.length ? thin : outer;
+    if (found && !more.length) out[out.indexOf(found)] = { ...found, component: "Spectacle Blind" };
   });
   return out;
+}
+
+/** [FASE 6-FIKS] Nipoflange lest som olet, rør og flens. Røret er selve nipoflangen. */
+export function nippoFromBranch(items, rows = []) {
+  const nippo = rows.filter((r) => r._branchFlange);
+  if (nippo.length !== 1 || (Number(nippo[0].quantity) || 1) !== 1) return items;
+  const { parentOf, childrenOf } = family(items), dn = canonicalSizeKey(nippo[0].size_dn_nps), key = (s) => String(s || "").replace(/\s/g, "").toUpperCase(), on = key(nippo[0]._branchFlange);
+  const olets = items.filter((c) => c.component === "Weldlet" && key(c.size_dn_nps) === on);
+  const listed = rows.filter((r) => normalizeComponentName(r.component) === "Weldlet" && key(r.size_dn_nps) === on).reduce((n, r) => n + (Number(r.quantity) || 1), 0);
+  if (olets.length - listed !== 1 || rows.filter((r) => normalizeComponentName(r.component) === "Flange" && canonicalSizeKey(r.size_dn_nps) === dn).reduce((n, r) => n + (Number(r.quantity) || 1), 0) - items.filter((c) => c.component === "Flange" && canonicalSizeKey(c.size_dn_nps) === dn).length !== 1) return items;
+  const found = olets.flatMap((olet) => {
+    const pipe = childrenOf(olet).filter((c) => /^BRANCH:/.test(String(c.connects_from)));
+    const end = pipe.length === 1 ? childrenOf(pipe[0]) : [];
+    const fits = pipe[0]?.component === "Pipe" && Number(pipe[0].dimension_text) === Number(pipe[0].length_mm) && canonicalSizeKey(pipe[0].size_dn_nps) === dn && end.length === 1 && end[0].component === "Flange" && !childrenOf(end[0]).length && parentOf(olet);
+    return fits ? [{ olet, pipe: pipe[0] }] : [];
+  });
+  if (found.length !== 1) return items;
+  const [{ olet, pipe }] = found, host = String(parentOf(olet).id);
+  return items.filter((c) => c !== olet).map((c) => {
+    if (c === pipe) return { ...c, component: "Flange", _lengthSource: "AI_vision", connects_from: `BRANCH:${host}`, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), "Lest som rør. Materiallisten viser at det er en nipoflange"] };
+    return String(resolveParent(c.connects_from, new Map(items.map((x) => [String(x.id), x]))) ?? "") === String(olet.id) ? { ...c, connects_from: String(c.connects_from).startsWith("BRANCH:") ? `BRANCH:${host}` : olet.connects_from } : c;
+  });
 }
 
 function family(components) {
@@ -71,6 +97,20 @@ export function equalFlange(components, flange, isRead) {
   });
   if (found.length < 2 || found.includes(null) || Math.max(...found) - Math.min(...found) > 2) return null;
   return Math.round(found.reduce((a, b) => a + b, 0) / found.length);
+}
+
+/** [FASE 6-FIKS] En enslig flens mellom en sveist eller gjenget ventil og en plugg har ingen motflens, og er et feillest symbol. */
+export function dropFlangeBeforePlug(items, rows = []) {
+  const { parentOf, childrenOf } = family(items), gone = new Map();
+  items.filter((c) => c.component === "Flange" && !(Number(c.dimension_text) > 0)).forEach((f) => {
+    const valve = parentOf(f), kids = childrenOf(f), own = rows.filter((r) => normalizeComponentName(r.component) === "Valve" && dnOf(r) === dnOf(f));
+    if (valve?.component !== "Valve" || dnOf(valve) !== dnOf(f) || kids.length !== 1 || kids[0].component !== "Plug") return;
+    if (own.length && own.every((r) => /\b(BE|BW|SW|FTE|MTE|THD|NPT)\b/.test(r.description || "") && !/\b(RTJ|RF|FF|FLG|FLGD|FLANGED)\b/i.test(r.description || ""))) gone.set(f, { valve, plug: kids[0] });
+  });
+  if (!gone.size) return items;
+  const plugs = new Map([...gone.values()].map(({ valve, plug }) => [plug, valve])), valves = new Set(plugs.values());
+  return items.filter((c) => !gone.has(c)).map((c) => (plugs.has(c) ? { ...c, connects_from: String(plugs.get(c).id) }
+    : valves.has(c) ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), "Et flenssymbol mellom ventilen og pluggen er tatt bort, fordi ventilen ikke har flens i materiallisten"] } : c));
 }
 
 const MOVED = "Flyttet til enden av grenen, fordi ventilen har sveiseender i materiallisten";

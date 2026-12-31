@@ -140,35 +140,65 @@ function skewChoices(skew) {
   return [...seen.values()].sort((x, y) => x.changed - y.changed);
 }
 
-/** [FASE 6-FIKS] Et mål ved et bend er lagt på feil side. Flyttes bare når nøyaktig ett rør får alle koordinatene til å stemme. */
-function swapAtBend(items, endpoints) {
+const GAP_MM = 5; // sveiseåpning, aldri et eget rør inntil et bend
+
+/** Alle måter å flytte inntil tre rør til andre siden av ett bend. */
+function movesAtBend(items, bendId) {
   const byId = new Map(items.map((c) => [String(c.id), c]));
   const parentOf = (c) => byId.get(String(c?.connects_from ?? ""));
-  const childrenOf = (c) => items.filter((x) => String(x.connects_from) === String(c.id));
-  const isPipe = (c) => c?.component === "Pipe" && !c._skew && Number(c.length_mm) > TOLERANCE_MM && getVector(c.direction);
-  // Raden flyttes også, så tabellen følger røret.
-  const link = (changes, moved, bend, after) => { const row = (c) => (changes.has(c) ? { ...c, ...changes.get(c) } : c), rest = items.filter((c) => c !== moved); rest.splice(rest.indexOf(bend) + (after ? 1 : 0), 0, moved); return rest.map(row); };
-  const reason = (p) => `${p.length_mm} mm er flyttet til andre siden av bendet. Bare da stemmer koordinatene på tegningen. Kontroller`;
+  const childrenOf = (c) => items.filter((x) => String(x.connects_from ?? "").replace("BRANCH:", "") === String(c.id));
+  const isPipe = (c) => c?.component === "Pipe" && !c._skew && Number(c.length_mm) > 0 && getVector(c.direction);
+  const b = byId.get(bendId), p = parentOf(b), next = childrenOf(b), q = next.length === 1 ? next[0] : null;
+  if (!isPipe(p) || !isPipe(q) || childrenOf(p).length !== 1) return [];
+  const only = (c) => { const kids = childrenOf(c); return kids.length === 1 ? kids[0] : null; };
   const options = [];
-  items.filter((b) => b.component === "Bend").forEach((b) => {
-    const p = parentOf(b), next = childrenOf(b), q = next.length === 1 ? next[0] : null;
-    const turn = (c, to) => { const { fall: _f, fall_direction: _d, ...rest } = flag(c, reason(c)); return { ...rest, direction: to.direction }; };
-    // Foran bendet → etter. Røret foran må fortsatt finnes, ellers forsvinner hele strekket.
-    if (isPipe(p) && childrenOf(p).length === 1 && isPipe(parentOf(p)) && parentOf(p).direction === p.direction && isPipe(q)) options.push(link(new Map([[b, { connects_from: p.connects_from }], [p, { ...turn(p, q), connects_from: String(b.id) }], [q, { connects_from: String(p.id) }]]), p, b, true));
-    if (isPipe(p) && isPipe(q) && childrenOf(q).length === 1 && isPipe(childrenOf(q)[0]) && childrenOf(q)[0].direction === q.direction) options.push(link(new Map([[q, { ...turn(q, p), connects_from: b.connects_from }], [b, { connects_from: String(q.id) }], [childrenOf(q)[0], { connects_from: String(b.id) }]]), q, b, false));
-  });
-  const fits = options.filter((list) => {
+  const tryGroups = (near, step, to, link) => {
+    const group = [near];
+    while (group.length <= 3) {
+      const rest = step(group.at(-1));
+      if (!isPipe(rest) || rest.direction !== near.direction) return;
+      // Røret som blir igjen kan ikke være en sveiseåpning.
+      if (Number(near.length_mm) > TOLERANCE_MM && Number(rest.length_mm) > GAP_MM) options.push(link([...group], to, rest));
+      group.push(rest);
+    }
+  };
+  const build = (group, to, links, after) => {
+    const row = (c) => {
+      const linked = links.has(c) ? { ...c, connects_from: links.get(c) } : c;
+      if (!group.includes(c)) return linked;
+      const { fall: _f, fall_direction: _d, ...moved } = linked;
+      return { ...flag(moved, `${c.length_mm} mm er flyttet til andre siden av bendet. Bare da stemmer koordinatene på tegningen. Kontroller`), direction: to.direction };
+    };
+    const rest = items.filter((c) => !group.includes(c)); // raden flyttes også, så tabellen følger røret
+    rest.splice(rest.indexOf(b) + (after ? 1 : 0), 0, ...(after ? group : [...group].reverse()));
+    return rest.map(row);
+  };
+  // Foran bendet → etter. Avstanden fra hjørnet beholdes.
+  tryGroups(p, (c) => { const x = parentOf(c); return x && only(x) === c ? x : null; }, q, (group, to) =>
+    build(group, to, new Map([[b, group.at(-1).connects_from], ...group.map((c, i) => [c, String(i ? group[i - 1].id : b.id)]), [q, String(group.at(-1).id)]]), true));
+  tryGroups(q, only, p, (group, to, rest) =>
+    build(group, to, new Map([...group.map((c, i) => [c, i === group.length - 1 ? b.connects_from : String(group[i + 1].id)]), [b, String(q.id)], [rest, String(b.id)]]), false));
+  return options;
+}
+
+/** [FASE 6-FIKS] Mål ved et bend er lagt på feil side. Flyttes bare når nøyaktig én løsning får alle koordinatene til å stemme. */
+function swapAtBend(items, endpoints, open) {
+  const bends = items.filter((c) => c.component === "Bend").map((c) => String(c.id));
+  const fits = (list) => {
     const { known, ref, offset } = controlPoints(placeRoute(list), endpoints);
     return ref && known.every((k) => offset(k).every((v) => !Number.isFinite(v) || off0(v)));
-  });
-  return fits.length === 1 ? fits[0] : null;
+  };
+  const single = bends.map((id) => movesAtBend(items, id)), one = single.flat().filter(fits);
+  if (one.length || open < 2 || bends.length > 12) return one.length === 1 ? one[0] : null;
+  const two = single.flatMap((lists, i) => lists.flatMap((list) => bends.slice(i + 1).flatMap((id) => movesAtBend(list, id)))).filter(fits);
+  return two.length === 1 ? two[0] : null;
 }
 
 /** [FASE 6-FIKS] Én flens uten lest mål er det eneste ukjente. Da sier koordinatene hvor lang den er, med pakningene i. */
 export function withFlangeFromEnds(items, endpoints) {
   const placed = placeRoute(items), open = placed.filter((c) => c._estimatedLength);
   const { known, ref, offset } = controlPoints(placed, endpoints), [f] = open;
-  if (open.length !== 1 || f.component !== "Flange" || !ref || known.length < 2) return items;
+  if (open.length !== 1 || !["Flange", "Spectacle Blind"].includes(f.component) || !ref || known.length < 2) return items;
   const vec = getVector(f.direction), path = pathFinder(placed);
   if (!vec || vec.filter(Boolean).length !== 1) return items;
   // Avstanden regnes langs flensen. Punkter før den skal stemme fra før, punkter etter skal være like langt unna.
@@ -182,9 +212,13 @@ export function withFlangeFromEnds(items, endpoints) {
     if (after(k) && Number.isFinite(off[axis])) along.push(off[axis] * vec[axis]);
   }
   if (!along.length || Math.max(...along) - Math.min(...along) > 5) return items;
-  const by = Math.min(...along), length_mm = Math.round(Number(f.length_mm) + by);
+  const by = Math.min(...along), length_mm = Math.round(Math.hypot(f.end_x - f.start_x, f.end_y - f.start_y, f.end_z - f.start_z) + by);
   const od = PIPE_STANDARDS.find((s) => Number(s.dn) === parsePrimaryDN(f.size_dn_nps))?.od_mm;
-  if (by <= TOLERANCE_MM || !od || length_mm > 2.5 * od) return items;
+  if (f.component === "Spectacle Blind") { // tynnere enn avviket som ellers godtas, så resten må stemme nøyaktig
+    const outermost = (c) => c !== f && c.component === "Flange" && !(Number(c.dimension_text) > 0); // tykkelsen er ikke oppgitt
+    if (known.some((k) => !outermost(k.c) && offset(k).some((v, i) => Number.isFinite(v) && Math.abs(v) > 5 && !(vec[i] && after(k)))) || length_mm < 6) return items;
+  } else if (by <= TOLERANCE_MM) return items;
+  if (!od || length_mm > (f.component === "Flange" ? 2.5 * od : 40)) return items;
   return items.map((c) => (String(c.id) === String(f.id) ? { ...flag(c, `${length_mm} mm er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Pakninger kan være med i tallet. Kontroller`), length_mm, dimension_text: null, _lengthSource: "coordinates" } : c));
 }
 
@@ -196,7 +230,7 @@ export function closeRoute(source, endpoints, rows = []) {
   const tilted = items.filter((c) => c._skew);
   // Kapplengdene brukes til slutt, når retningene er på plass.
   const finish = (list) => closeRuns(list, endpoints, rows).items;
-  const swapped = plain.open ? swapAtBend(items, endpoints) : null; // [FASE 6-FIKS]
+  const swapped = plain.open ? swapAtBend(items, endpoints, plain.open) : null; // [FASE 6-FIKS]
   if (swapped) return closeRuns(swapped, endpoints).items;
   const result = (r) => { const out = r.open ? finish(r.items) : r.items; return out === items ? source : out; };
   if (!plain.open || !tilted.length || tilted.length > 4) return result(plain);
