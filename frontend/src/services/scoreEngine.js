@@ -2,7 +2,7 @@ import { normalizeComponentName, getVector } from "./geometryEngine.js";
 import { canonicalSizeKey, parsePrimaryDN, getPipeLengthAnomalies } from "./parseUtils.js";
 
 // ASME B16.9: senter til ende (mål C) for T-stykker, mm.
-const TEE_CENTRE_TO_END = { 25: 38, 40: 57, 50: 64, 80: 86, 100: 105, 150: 143, 200: 178, 250: 216, 300: 254 };
+export const TEE_CENTRE_TO_END = { 25: 38, 40: 57, 50: 64, 80: 86, 100: 105, 150: 143, 200: 178, 250: 216, 300: 254 };
 
 // [FASE 1-FIKS] P1: MTO-admin-rader (fasteners, isolasjonsstrips) modelleres bevisst
 // ikke i 3D (se buildExpectedCountsChecklist) og skal derfor ikke telle i komponent-nevneren.

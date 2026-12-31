@@ -1,6 +1,6 @@
 import { downloadStepFile } from "../services/stepExport";
 import { useState } from "react";
-import * as XLSX from "xlsx";
+import { readExcelRows } from "../services/excelReader";
 import ComponentTable from "./ComponentTable";
 import Viewer3D from "./Viewer3D";
 
@@ -18,10 +18,7 @@ export default function FileUploader() {
     setData(null);
 
     try {
-      const buffer = await file.arrayBuffer();
-      const wb = XLSX.read(buffer, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const json = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+      const json = await readExcelRows(file); // [FASE 6-FIKS] 6n
 
       if (!json.length) throw new Error("Tom fil");
 

@@ -8,7 +8,8 @@ import { buildUnits } from "../src/services/units.js";
 import { reconcileReads, reconcileProcess } from "../src/services/mtoReader.js";
 import { selectRescanItems, checkAgainstDimensions, analyzePcf } from "../src/services/analysis.js";
 import { buildWorkbook } from "../src/services/workbookExport.js";
-import { parseMTOWorkbook } from "../src/services/mtoFile.js";
+import { sheetRows } from "../src/services/excelRows.js";
+import { parseMTORows } from "../src/services/mtoFile.js";
 import { parsePCF } from "../src/services/pcfImport.js";
 import { pcfToMto } from "../src/services/isogenPcf.js";
 import { buildStepFileSolid } from "../src/services/stepExport.js";
@@ -88,7 +89,7 @@ test("Excel: MTO kan eksporteres og leses inn igjen med samme totallengde", () =
   const rows = [{ item_no: "1", quantity: 3, component: "Pipe", size_dn_nps: "DN200", length_mm: 6000 }];
   const wb = buildWorkbook({ rows, units: [{ tag: "V1", review: [], pages: [] }] });
   assert.equal(wb.SheetNames[0], "Enheter");
-  const back = parseMTOWorkbook(XLSX.read(XLSX.write(wb, { type: "buffer", bookType: "xlsx" })));
+  const back = parseMTORows(sheetRows(XLSX.read(XLSX.write(wb, { type: "buffer", bookType: "xlsx" })), "MTO"));
   assert.equal(back.length, 1);
   assert.equal(back[0].length_mm, 6000);
 });

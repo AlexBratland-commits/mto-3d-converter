@@ -1,6 +1,7 @@
 import { getVector } from "./geometryEngine.js";
 import { normalizeSizeToDN, parsePrimaryDN, PIPE_STANDARDS } from "./parseUtils.js";
 import { checkCuts } from "./cutCheck.js";
+import { TEE_CENTRE_TO_END } from "./scoreEngine.js";
 import { checkStructure, controlPoints, expandMeasures, pathFinder, placeRoute, TOLERANCE_MM } from "./routePlacement.js";
 
 /* ================================================================
@@ -38,10 +39,10 @@ function straightRuns(stretch, axis, sign) {
   stretch.forEach((c) => {
     const vec = getVector(c.direction);
     if (c.component === "Pipe" && !c._skew && vec && vec[axis] === sign) {
-      if (!run) runs.push((run = { pipes: [], tail: c }));
+      if (!run) runs.push((run = { pipes: [], marks: [], tail: c }));
       run.pipes.push(c);
       run.tail = c;
-    } else if (run && PASSES.has(c.component)) run.tail = c;
+    } else if (run && PASSES.has(c.component)) { run.marks.push(c); run.tail = c; }
     else run = null;
   });
   return runs;
@@ -69,7 +70,7 @@ function nextFix(placed, endpoints, choose = null) {
       const stretch = k.route.slice(from, k.reach);
       const extent = (c) => Math.abs(c[`end_${AXES[axis]}`] - c[`start_${AXES[axis]}`]) > 1;
       const runs = straightRuns(stretch, axis, Math.sign(v));
-      const fixFor = ({ pipes, tail }) => { const blank = pipes.filter((c) => !(Number(c.length_mm) > 0)); return { by: Math.abs(v), pipe: blank[0] || pipes.at(-1), blank: blank.length === 1, tail, next: k.route[k.route.indexOf(tail) + 1] || null, blanks: blank.length }; };
+      const fixFor = ({ pipes, marks, tail }) => { const blank = pipes.filter((c) => !(Number(c.length_mm) > 0)); return { by: Math.abs(v), pipe: blank[0] || pipes.at(-1), blank: blank.length === 1, first: pipes[0], marks, tail, next: k.route[k.route.indexOf(tail) + 1] || null, blanks: blank.length }; };
       if (choose) {
         const picked = choose(runs.map(fixFor).filter((f) => f.blanks < 2));
         if (picked) return { ...picked, byCut: true };
@@ -86,9 +87,20 @@ function nextFix(placed, endpoints, choose = null) {
   return null;
 }
 
-function applyFix(items, { by, pipe, blank, tail, next, byCut }) {
+/** [FASE 6-FIKS] En sveiseåpning rett etter et T-stykke betyr at T-stykkets eget mål er hoppet over. */
+function teeLegBefore(items, { by, first, blank }) {
+  const tee = items.find((c) => String(c.id) === String(first?.connects_from ?? "").replace("BRANCH:", ""));
+  const leg = tee?.component === "Tee" ? TEE_CENTRE_TO_END[parsePrimaryDN(first.size_dn_nps)] : null;
+  return !blank && leg && Number(first.length_mm) <= GAP_MM && Math.abs(leg - by) <= 3 ? tee : null;
+}
+
+function applyFix(source, fix) {
+  const { by, pipe, blank, tail, next, byCut, first, marks = [] } = fix, tee = teeLegBefore(source, fix);
+  // [FASE 6-FIKS] Vet vi ikke hvor på strekket målet hører til, er merkene på strekket også usikre.
+  const loose = new Set(tee || blank || byCut ? [] : marks.filter((m) => ["Support", "DeckPenetration"].includes(m.component)).map((m) => String(m.id)));
+  const items = loose.size ? source.map((c) => (loose.has(String(c.id)) && !c._unplaced ? { ...flag(c, "Et mål på samme strekk er ikke lest, så plasseringen er usikker"), _unplaced: true } : c)) : source;
   const reason = `${by} mm er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest.${byCut ? " Kapplengdene i materiallisten viser at det hører til her." : ""} Kontroller`;
-  if (blank || !next) {
+  if (!tee && (blank || !next)) {
     return items.map((c) => {
       if (String(c.id) !== String(pipe.id)) return c;
       const { _needsLengthReview: _n, _missingLength: _m, ...rest } = c;
@@ -98,9 +110,9 @@ function applyFix(items, { by, pipe, blank, tail, next, byCut }) {
   const ids = new Set(items.map((c) => String(c.id)));
   let id = `${pipe.id}k`;
   while (ids.has(id)) id += "'";
-  const extra = flag({ id, connects_from: String(tail.id), component: "Pipe", size_dn_nps: pipe.size_dn_nps, direction: pipe.direction, length_mm: by, dimension_text: null, _lengthSource: "coordinates" }, reason);
-  const out = items.map((c) => (String(c.id) === String(next.id) ? { ...c, connects_from: id } : c));
-  out.splice(out.findIndex((c) => String(c.id) === String(tail.id)) + 1, 0, extra);
+  const extra = flag({ id, connects_from: tee ? first.connects_from : String(tail.id), component: "Pipe", size_dn_nps: pipe.size_dn_nps, direction: pipe.direction, length_mm: by, dimension_text: null, _lengthSource: "coordinates" }, reason);
+  const out = items.map((c) => (String(c.id) === String((tee ? first : next).id) ? { ...c, connects_from: id } : c));
+  out.splice(out.findIndex((c) => String(c.id) === String((tee || tail).id)) + 1, 0, extra);
   return out;
 }
 
@@ -116,16 +128,17 @@ function chooserFor(items, placed, rows) {
 }
 
 function closeRuns(start, endpoints, rows = null) {
-  let items = start, placed = placeRoute(items);
+  let items = start, placed = placeRoute(items), added = 0;
   for (let n = 0; n < 12; n++) {
     const fix = nextFix(placed, endpoints) || (rows ? nextFix(placed, endpoints, chooserFor(items, placed, rows)) : null);
     if (!fix) break;
     items = applyFix(items, fix);
+    added++;
     placed = placeRoute(items);
   }
   const { known, ref, offset } = controlPoints(placed, endpoints);
   const open = ref ? known.reduce((n, k) => n + offset(k).filter((v) => Number.isFinite(v) && !off0(v)).length, 0) : 0;
-  return { items, open };
+  return { items, open, added };
 }
 
 /** Alle måter de to tallene i det skraverte feltet kan ligge på. */
@@ -190,8 +203,14 @@ function swapAtBend(items, endpoints, open) {
   };
   const single = bends.map((id) => movesAtBend(items, id)), one = single.flat().filter(fits);
   if (one.length || open < 2 || bends.length > 12) return one.length === 1 ? one[0] : null;
-  const two = single.flatMap((lists, i) => lists.flatMap((list) => bends.slice(i + 1).flatMap((id) => movesAtBend(list, id)))).filter(fits);
-  return two.length === 1 ? two[0] : null;
+  const pairs = single.flatMap((lists, i) => lists.flatMap((list) => bends.slice(i + 1).flatMap((id) => movesAtBend(list, id)))), two = pairs.filter(fits);
+  if (two.length) return two.length === 1 ? two[0] : null;
+  // [FASE 6-FIKS] Flytting og ett manglende mål samtidig. Færrest flyttinger prøves først, og bare én løsning kan passe.
+  for (const lists of [single.flat(), pairs]) {
+    const full = lists.map((list) => closeRuns(list, endpoints)).filter((r) => r.added === 1 && !r.open && fits(r.items));
+    if (full.length) return full.length === 1 ? full[0].items : null;
+  }
+  return null;
 }
 
 /** [FASE 6-FIKS] Én flens uten lest mål er det eneste ukjente. Da sier koordinatene hvor lang den er, med pakningene i. */
@@ -230,7 +249,7 @@ export function closeRoute(source, endpoints, rows = []) {
   const tilted = items.filter((c) => c._skew);
   // Kapplengdene brukes til slutt, når retningene er på plass.
   const finish = (list) => closeRuns(list, endpoints, rows).items;
-  const swapped = plain.open ? swapAtBend(items, endpoints, plain.open) : null; // [FASE 6-FIKS]
+  const swapped = plain.open ? swapAtBend(items, endpoints, plain.open + plain.added) : null; // [FASE 6-FIKS] et utregnet mål kan ha skjult et avvik
   if (swapped) return closeRuns(swapped, endpoints).items;
   const result = (r) => { const out = r.open ? finish(r.items) : r.items; return out === items ? source : out; };
   if (!plain.open || !tilted.length || tilted.length > 4) return result(plain);

@@ -324,3 +324,16 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Rør flyttes aldri av dette.
 - PASS: hvert punkt har test med oppdiktede tall, prøvesettet og kundetegningene er uendret bortsett fra falske meldinger, og løypen er kjørt i nettleseren.
 - Kjent begrensning: har AI delt et rør ved en sveis med lest mål og hengt en støtte der uten mål, blir ikke det meldt.
+
+## 6m Ett mål mangler samtidig som mål ligger på feil side av et bend
+- Finnes ingen flytting ved bend som alene får koordinatene til å stemme, prøves flytting pluss nøyaktig ett utregnet mål. Brukes bare når alle koordinater da stemmer og bare én løsning finnes. Alt flagges.
+- Starter strekket med en sveiseåpning (5 mm eller mindre) rett etter et T-stykke, og det som mangler er T-stykkets eget mål fra ASME B16.9 (innen 3 mm), settes målet inn mellom T-stykket og åpningen.
+- Er det ukjent hvor på strekket det utregnede målet hører til, meldes støtter og gjennomføringer på strekket som usikre.
+- PASS: oppdiktet rute med to flyttinger og manglende T-mål blir riktig, tvetydig rute røres ikke, prøvesettet og kundetegningene er uendret.
+
+## 6n Excel-filer leses isolert
+- Excel- og CSV-filer åpnes i en egen bakgrunnsprosess (Web Worker) som stenges etter hver fil. Bare rader med verdier kommer tilbake til appen.
+- Prosessen stoppes etter 20 sekunder. Filer over 20 MB avvises. Begge deler gir en norsk melding.
+- Ingen kode i siden selv åpner filer med `xlsx`. Der brukes pakken bare til å lage filer.
+- `npm audit` melder fortsatt fra om pakken. Isoleringen gjelder skaden en ondsinnet fil kan gjøre.
+- PASS: eksport og import gir samme rader i nettleseren, en fil som henger stoppes, og en fil som forsøker å endre felles objekter påvirker ikke siden.

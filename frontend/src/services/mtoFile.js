@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import { readExcelRows } from "./excelReader.js";
 import { normalizeSizeToDN } from "./parseUtils.js";
 
 // [FASE 2a.5-FIKS] B1: menneske-korrigert MTO (Excel/CSV) som alternativ til AI-lesing.
@@ -51,10 +51,7 @@ function normalizePipeLengthToTotal(row) {
   return { ...row, length_mm: len * qty };
 }
 
-export function parseMTOWorkbook(wb) {
-  // Appens egen eksport har «Enheter» først. Velg MTO-arket når det finnes.
-  const sheetName = wb.SheetNames.find((n) => n.trim().toUpperCase() === "MTO") ?? wb.SheetNames[0];
-  const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: "" });
+export function parseMTORows(rows) {
   return rows
     .map((r, i) => {
       const byNorm = {};
@@ -86,10 +83,5 @@ export function parseMTOWorkbook(wb) {
     .map(({ length_total, ...row }) => (length_total !== null ? { ...row, length_mm: length_total } : normalizePipeLengthToTotal(row)));
 }
 
-// CSV leses som tekst med raw:true, slik at f.eks. «1-1/2» ikke tolkes som dato.
-export async function readMTOFile(file) {
-  const wb = /\.csv$/i.test(file.name || "")
-    ? XLSX.read(await file.text(), { type: "string", raw: true })
-    : XLSX.read(await file.arrayBuffer(), { type: "array" });
-  return parseMTOWorkbook(wb);
-}
+// [FASE 6-FIKS] Appens egen eksport har «Enheter» først. Velg MTO-arket når det finnes.
+export const readMTOFile = async (file) => parseMTORows(await readExcelRows(file, { prefer: "MTO" }));

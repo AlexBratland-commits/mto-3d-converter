@@ -1,5 +1,5 @@
 import { useState } from "react";
-import * as XLSX from "xlsx";
+import { readExcelRows } from "../services/excelReader";
 
 function compareDatasets(a, b) {
   const report = { matches: 0, minor: 0, critical: 0, rows: [] };
@@ -69,9 +69,7 @@ export default function DiffComparison({ onDataA, onDataB }) {
       const text = await file.text();
       return JSON.parse(text);
     }
-    const buffer = await file.arrayBuffer();
-    const wb = XLSX.read(buffer, { type: 'array' });
-    const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+    const data = await readExcelRows(file); // [FASE 6-FIKS] 6n
     if (!data.length) throw new Error('Tom fil');
     return data.map((r, i) => ({
       line_no: r['Line No'] || r['line_no'] || '',
