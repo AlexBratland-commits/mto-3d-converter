@@ -32,6 +32,7 @@ Kravene står i `CLAUDE.md` og `docs/FASE3_SPEC.md` til `docs/FASE5_SPEC.md`. `b
 - Nipoflenser kan henge løst i PCF. Høyden på en weldolet er et anslag når den ikke er målt.
 - Små blindflenser kan bli kalt brilleblind. Merkede ventiler kan telles to ganger i Enheter.
 - Skillet mellom flens og rør er usikkert inntil 3 mm når sveiseåpningen ikke er oppgitt.
+- `xlsx` 0.18.5 har to kjente sårbarheter uten rettelse på npm.
 - PCF er ikke prøvd i kundens program, og STEP er ikke prøvd i Inventor av utviklerne.
 
 ## Tester

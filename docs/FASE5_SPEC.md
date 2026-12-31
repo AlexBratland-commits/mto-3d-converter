@@ -311,5 +311,6 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
   1. Rett rør med to bend. 2. T-stykke og weldolet. 3. Lang ventil med flenser og pakninger. 4. Skrått rør og fall. 5. Støtter og gjennomføring målt fra hver sin ende. 6. Et mål mangler.
 - Automatisk test: PDF-filen leses, ruten bygges, og PCF og STEP skrives. PCF leses inn igjen og kontrolleres mot fasiten. AI-svaret er en fast, riktig avlesning, så testen måler appen og ikke AI-modellen.
 - Koordinaten i enden av et rør med støtte eller gjennomføring gjelder enden av hele røret, ikke det første stykket. Et riktig lest rør skal ikke gi avvik.
+- `pdfjs-dist` oppdateres til en versjon uten kjent sårbarhet. `xlsx` har ingen rettelse på npm og står åpent.
 - Dokumentasjonen beskriver dagens app. Revisjonsgrunnlaget ligger i `docs/REVISJON.md`.
 - PASS: listen, alle punkter og lengder stemmer innen 1 mm, og kapplengder ved flens innen 3 mm. Tegning 6 gir varsel og ingen oppdiktet lengde. Kundetegningene gir samme resultat som før.
