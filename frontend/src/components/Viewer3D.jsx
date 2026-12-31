@@ -297,7 +297,8 @@ export default function Viewer3D({ components, asmeOn, onToggleAsme }) {
 
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[center.x, bounds.min.y - 24.5, center.z]} receiveShadow>
             <planeGeometry args={[maxDim * 6, maxDim * 6]} />
-            <meshStandardMaterial map={gridTexture} metalness={0.7} roughness={0.35} color="#93add0" />
+            {/* [FASE 6-FIKS] Matt bakke. Lyset speilet seg i den og skjulte modellen. */}
+            <meshStandardMaterial map={gridTexture} metalness={0} roughness={1} envMapIntensity={0} color="#93add0" />
           </mesh>
 
           <Grid

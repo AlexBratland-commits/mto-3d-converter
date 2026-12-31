@@ -138,6 +138,30 @@ function skewChoices(skew) {
   return [...seen.values()].sort((x, y) => x.changed - y.changed);
 }
 
+/** [FASE 6-FIKS] Et mål ved et bend er lagt på feil side. Flyttes bare når nøyaktig ett rør får alle koordinatene til å stemme. */
+function swapAtBend(items, endpoints) {
+  const byId = new Map(items.map((c) => [String(c.id), c]));
+  const parentOf = (c) => byId.get(String(c?.connects_from ?? ""));
+  const childrenOf = (c) => items.filter((x) => String(x.connects_from) === String(c.id));
+  const isPipe = (c) => c?.component === "Pipe" && !c._skew && Number(c.length_mm) > TOLERANCE_MM && getVector(c.direction);
+  // Raden flyttes også, så tabellen følger røret.
+  const link = (changes, moved, bend, after) => { const row = (c) => (changes.has(c) ? { ...c, ...changes.get(c) } : c), rest = items.filter((c) => c !== moved); rest.splice(rest.indexOf(bend) + (after ? 1 : 0), 0, moved); return rest.map(row); };
+  const reason = (p) => `${p.length_mm} mm er flyttet til andre siden av bendet. Bare da stemmer koordinatene på tegningen. Kontroller`;
+  const options = [];
+  items.filter((b) => b.component === "Bend").forEach((b) => {
+    const p = parentOf(b), next = childrenOf(b), q = next.length === 1 ? next[0] : null;
+    const turn = (c, to) => { const { fall: _f, fall_direction: _d, ...rest } = flag(c, reason(c)); return { ...rest, direction: to.direction }; };
+    // Foran bendet → etter. Røret foran må fortsatt finnes, ellers forsvinner hele strekket.
+    if (isPipe(p) && childrenOf(p).length === 1 && isPipe(parentOf(p)) && parentOf(p).direction === p.direction && isPipe(q)) options.push(link(new Map([[b, { connects_from: p.connects_from }], [p, { ...turn(p, q), connects_from: String(b.id) }], [q, { connects_from: String(p.id) }]]), p, b, true));
+    if (isPipe(p) && isPipe(q) && childrenOf(q).length === 1 && isPipe(childrenOf(q)[0]) && childrenOf(q)[0].direction === q.direction) options.push(link(new Map([[q, { ...turn(q, p), connects_from: b.connects_from }], [b, { connects_from: String(q.id) }], [childrenOf(q)[0], { connects_from: String(b.id) }]]), q, b, false));
+  });
+  const fits = options.filter((list) => {
+    const { known, ref, offset } = controlPoints(placeRoute(list), endpoints);
+    return ref && known.every((k) => offset(k).every((v) => !Number.isFinite(v) || off0(v)));
+  });
+  return fits.length === 1 ? fits[0] : null;
+}
+
 /** Bendene rundt et skrått rør får retning fra naborørene. Selve det skrå røret styres av `skew`. */
 export function closeRoute(source, endpoints, rows = []) {
   if (!Array.isArray(endpoints) || !endpoints.length) return source;
@@ -146,6 +170,8 @@ export function closeRoute(source, endpoints, rows = []) {
   const tilted = items.filter((c) => c._skew);
   // Kapplengdene brukes til slutt, når retningene er på plass.
   const finish = (list) => closeRuns(list, endpoints, rows).items;
+  const swapped = plain.open ? swapAtBend(items, endpoints) : null; // [FASE 6-FIKS]
+  if (swapped) return closeRuns(swapped, endpoints).items;
   const result = (r) => { const out = r.open ? finish(r.items) : r.items; return out === items ? source : out; };
   if (!plain.open || !tilted.length || tilted.length > 4) return result(plain);
 

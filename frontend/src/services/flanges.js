@@ -1,5 +1,6 @@
 import { getVector, normalizeComponentName, parseBendParts, resolveParent } from "./geometryEngine.js";
-import { parsePrimaryDN } from "./parseUtils.js";
+import { parsePrimaryDN, PIPE_STANDARDS } from "./parseUtils.js";
+import { straightRuns } from "./cutCheck.js";
 import { elbowReach } from "./fittings.js";
 
 /* [FASE 6-FIKS] Flensene kontrollert mot materiallisten og mot hverandre. */
@@ -78,4 +79,51 @@ export function moveFlangesOffWeldedValves(items, rows = []) {
     out = rest;
   });
   return out;
+}
+
+/** Flenslengden som gjør at flest strekk passer med en egen kapplengde. Null når færre enn to er enige, bare to av flere er det, eller svaret ikke er alene. */
+function flangeFromCuts(runs, pieces, max) {
+  const options = [];
+  for (let gap = 0; gap <= 3; gap++) for (let mm = 20; mm <= max; mm++) options.push({ mm, gap });
+  const score = ({ mm, gap }) => {
+    const free = [...pieces];
+    return runs.filter(({ total, n }) => {
+      const cut = total - n * mm;
+      if (Math.abs(cut) <= 2) return true; // flensen er sveist rett på bendet
+      const i = free.findIndex((p) => Math.abs(cut - 2 * gap - p) <= 1);
+      if (i !== -1) free.splice(i, 1);
+      return i !== -1;
+    }).length;
+  };
+  const scored = options.map((o) => ({ ...o, hits: score(o) })), top = Math.max(...scored.map((o) => o.hits));
+  const best = scored.filter((o) => o.hits === top).map((o) => o.mm), low = Math.min(...best), high = Math.max(...best);
+  return (top === runs.length ? top >= 2 : top >= 3 && top * 2 > runs.length) && high - low <= 8 ? Math.round((low + high) / 2) : null;
+}
+
+/** [FASE 6-FIKS] Lengden på flenser som ikke er målt, fra kapplengdene og nippelen i listen. `place` er placeRoute. */
+export function withFlangeLengths(items, rows, place) {
+  if (!items.some((c) => c.component === "Flange" && !c._flange_mm && !(Number(c.dimension_text) > 0))) return items;
+  const placed = place(items), own = new Map();
+  const hosted = placed.filter((c) => c.component === "Flange" && c._flangeHost);
+  if (!hosted.length) return items;
+  const byId = new Map(placed.map((c) => [String(c.id), c]));
+  const size = (c) => Math.hypot(c.end_x - c.start_x, c.end_y - c.start_y, c.end_z - c.start_z);
+  const listed = (type, dn) => rows.filter((r) => normalizeComponentName(r.component) === type && dnOf(r) === dn && Number(r.length_mm) > 0 && !r.length_ambiguous && !(Number(r.quantity) > 1)).map((r) => Number(r.length_mm));
+  hosted.forEach((f) => {
+    const nipple = byId.get(String(f._flangeHost)), lengths = nipple.component === "Nipple" ? new Set(listed("Nipple", dnOf(nipple))) : new Set();
+    const rest = lengths.size === 1 ? Number(nipple.length_mm) - [...lengths][0] : 0;
+    if (rest >= 20 && hosted.filter((x) => x._flangeHost === f._flangeHost).length === 1) own.set(String(f.id), rest);
+  });
+  const cut = straightRuns(placed).filter((r) => r.cut !== null);
+  new Set(hosted.map(dnOf)).forEach((dn) => {
+    const runs = cut.filter((r) => r.dn === dn).map((r) => {
+      const on = hosted.filter((f) => r.pipes.some((p) => String(p.id) === String(f._flangeHost)) && dnOf(f) === dn);
+      return { n: on.length, total: r.cut + on.reduce((s, f) => s + size(f), 0) };
+    }).filter((r) => r.n);
+    const mm = flangeFromCuts(runs, listed("Pipe", dn), 2.5 * (PIPE_STANDARDS.find((s) => Number(s.dn) === dn)?.od_mm || 0)); // ingen sveiseflens er lengre enn det
+    if (mm) items.filter((c) => c.component === "Flange" && dnOf(c) === dn && !(Number(c.dimension_text) > 0)).forEach((c) => { if (!own.has(String(c.id))) own.set(String(c.id), mm); });
+  });
+  // Ytterst på en annen flens sitter det gjerne en blindflens, og den har en annen lengde.
+  const { parentOf, childrenOf } = family(items);
+  return items.map((c) => (own.has(String(c.id)) && (childrenOf(c).length || parentOf(c)?.component !== "Flange") ? { ...c, _flange_mm: own.get(String(c.id)) } : c));
 }

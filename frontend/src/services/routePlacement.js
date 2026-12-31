@@ -8,14 +8,15 @@ const THIN = new Set(["Flange", "Spectacle Blind", "Drip Ring"]);
 const IN_LINE = new Set(["Valve", "Reducer", "Nipple", ...THIN]);
 export const TOLERANCE_MM = 30; // pakninger og avrunding
 const dirOf = (c) => String(c.direction || "").trim().toUpperCase();
-const isRead = (c) => c._lengthSource === "AI_vision" && Number(c.length_mm) > 0;
+const isMark = (c) => ["Support", "DeckPenetration"].includes(c?.component); // [FASE 6-FIKS] gjennomføringer måles som støtter
+export const isRead = (c) => c._lengthSource === "AI_vision" && Number(c.length_mm) > 0;
 const flag = (c, reason) => (c._reviewReasons?.includes(reason) ? c : { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
 
 /** Fall «1:100» som høydeendring per mm. Bare vannrette deler har fall. */
 function slopeOf(c) {
   const m = String(c.fall ?? "").match(/^\s*1\s*:\s*(\d+(?:[.,]\d+)?)\s*$/);
   const ratio = m ? Number(m[1].replace(",", ".")) : 0;
-  return ratio >= 5 ? (c.fall_direction === "against" ? 1 : -1) / ratio : 0;
+  return ratio >= 5 ? (c.ffounddirection === "against" ? 1 : -1) / ratio : 0;
 }
 
 const SIDES = { N: [0, 1], S: [0, -1], E: [1, 1], W: [1, -1], UP: [2, 1], DOWN: [2, -1] };
@@ -52,24 +53,34 @@ export function expandMeasures(source) {
   const offset = (c, seen = new Set()) => {
     const own = Number(c.offset_mm), from = byId.get(String(c.offset_from ?? ""));
     if (!(own > 0) || seen.has(c)) return null;
-    if (from?.component !== "Support") return own;
+    if (!isMark(from)) return own;
     const before = offset(from, seen.add(c));
     return before === null ? null : before + own;
   };
-  const items = source.map((c) => withSkew(c.component === "Support" ? { ...c, offset_mm: offset(c), offset_from: null } : c));
+  // [FASE 6-FIKS] Målet kan også gå fra støtten eller gjennomføringen til enden av røret.
+  const toEnd = (c, seen = new Set()) => {
+    const own = Number(c.offset_end_mm), from = byId.get(String(c.offset_from ?? ""));
+    if (!(own > 0) || seen.has(c)) return null;
+    if (!isMark(from)) return own;
+    const rest = toEnd(from, seen.add(c));
+    return rest === null ? null : rest + own;
+  };
+  const lengthBefore = (c) => { let p = byId.get(String(c.connects_from)); for (let n = 0; isMark(p) && n < source.length; n++) p = byId.get(String(p.connects_from)); return p?.component === "Pipe" ? Number(p.length_mm) : 0; };
+  const fromStart = (c) => { const rest = toEnd(c), at = rest === null ? null : lengthBefore(c) - rest; return at > 0 ? at : null; };
+  const items = source.map((c) => withSkew(isMark(c) ? { ...c, offset_mm: Number(c.offset_end_mm) > 0 ? fromStart(c) : offset(c), offset_from: null, offset_end_mm: null } : c));
   const out = items.map((c) => ({ ...c }));
   const find = (ref) => { const id = String(ref ?? "").replace("BRANCH:", ""); return out.find((c) => String(c.id) === id); };
   const ids = new Set(out.map((c) => String(c.id)));
   const newId = (base) => { let id = base; while (ids.has(id)) id += "'"; ids.add(id); return id; };
-  const pipeBefore = (c) => { let p = find(c.connects_from); for (let n = 0; p && ["Support", "Flange"].includes(p.component) && n < out.length; n++) p = find(p.connects_from); return p?.component === "Pipe" ? p : null; };
+  const pipeBefore = (c) => { let p = find(c.connects_from); for (let n = 0; p && ["Support", "DeckPenetration", "Flange"].includes(p.component) && n < out.length; n++) p = find(p.connects_from); return p?.component === "Pipe" ? p : null; };
 
-  items.filter((c) => c.component === "Support" && Number(c.offset_mm) > 0).sort((a, b) => b.offset_mm - a.offset_mm).forEach(({ id }) => {
+  items.filter((c) => isMark(c) && Number(c.offset_mm) > 0).sort((a, b) => b.offset_mm - a.offset_mm).forEach(({ id }) => {
     const s = out.find((c) => c.id === id), pipe = pipeBefore(s), at = Number(s.offset_mm);
     if (!pipe || pipe._skew || !(Number(pipe.length_mm) > at)) return;
     const rest = { ...pipe, id: newId(`${pipe.id}b`), connects_from: s.id, length_mm: Number(pipe.length_mm) - at, dimension_text: null, _splitFrom_mm: pipe.length_mm };
     // Alt som hang på enden av røret eller støtten, henger nå på siste rørstykke.
     // Støtter som står tidligere på samme rør, blir på første rørstykke. [FASE 5-FIKS]
-    const earlier = (c) => c !== s && c.component === "Support" && Number(c.offset_mm) > 0 && Number(c.offset_mm) <= at && pipeBefore(c) === pipe;
+    const earlier = (c) => c !== s && isMark(c) && Number(c.offset_mm) > 0 && Number(c.offset_mm) <= at && pipeBefore(c) === pipe;
     const before = out.filter(earlier), on = [pipe, s, ...before].map((c) => String(c.id));
     out.forEach((c) => { if (c !== s && c !== pipe && !before.includes(c) && on.includes(String(c.connects_from))) c.connects_from = rest.id; });
     before.forEach((c) => { c.connects_from = pipe.id; });
@@ -85,7 +96,7 @@ export function expandMeasures(source) {
     b._lengthSource = "bend_zero_length";
     if (!turn || Number(b.dimension_text) !== len || !find(b.connects_from)) return;
     const before = pipeBefore(b);
-    const leg = { id: newId(`${b.id}a`), connects_from: b.connects_from, component: "Pipe", size_dn_nps: b.size_dn_nps, direction: turn[0], length_mm: len, dimension_text: b.dimension_text, _lengthSource: "AI_vision", _bendLeg: true, ...(before ? { fall: before.fall, fall_direction: before.fall_direction } : {}) };
+    const leg = { id: newId(`${b.id}a`), connects_from: b.connects_from, component: "Pipe", size_dn_nps: b.size_dn_nps, direction: turn[0], length_mm: len, dimension_text: b.dimension_text, _lengthSource: "AI_vision", _bendLeg: true, ...(before ? { fall: before.fall, ffounddirection: before.ffounddirection } : {}) };
     b.connects_from = leg.id;
     b.dimension_text = null;
     out.splice(out.indexOf(b), 0, leg);
@@ -112,11 +123,12 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   });
 
   // Flens uten eget mål er en del av nabodelens mål. Den tar plass fra nabodelen, ikke i tillegg.
-  const hosts = (h, c) => h && dirOf(h) === dirOf(c) && (h.component === "Pipe" ? h.length_mm > 0 : ["Valve", "Nipple"].includes(h.component) && isRead(h));
+  const hosts = (h, c) => h && dirOf(h) === dirOf(c) && (h.component === "Pipe" ? h.length_mm > 0 : ["Valve", "Nipple", "Reducer"].includes(h.component) && isRead(h));
   const search = (c, step) => {
     for (let id = step(String(c.id)), n = 0; id && n < items.length; id = step(id), n++) {
       const h = byId.get(id);
       if (hosts(h, c)) return id;
+      if (h.component === "Flange" && c.component === "Flange") return null; // [FASE 6-FIKS] andre siden av skjøten har sitt eget mål
       if (!THIN.has(h.component) || isRead(h) || dirOf(h) !== dirOf(c)) return null;
     }
     return null;
@@ -127,14 +139,16 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
     if (!IN_LINE.has(c.component) || isRead(c)) return;
     const size = estimateComponentLength(c.component, parsePrimaryDN(c.size_dn_nps) || 100);
     // [FASE 6-FIKS] Like flenser på tegningen er lest. Da er lengden kjent, og røret ved siden av gir plass.
-    const equal = equalFlange(items, c, isRead), pipeHost = equal && [search(c, only), search(c, up)].find((h) => h && byId.get(h).component === "Pipe" && advance.get(h) - equal >= Number(byId.get(h).length_mm) / 2);
+    const equal = c._flange_mm || equalFlange(items, c, isRead), near = [search(c, only), search(c, up)].filter((h) => h && advance.get(h) - equal >= 1);
+    const pipeHost = equal && (near.find((h) => byId.get(h).component === "Pipe") || near.find((h) => byId.get(h).component !== "Valve"));
     if (pipeHost) {
       advance.set(id, equal);
       advance.set(pipeHost, advance.get(pipeHost) - equal);
       if (pipeHost === search(c, up)) byId.get(pipeHost)._innerFlange_mm = (byId.get(pipeHost)._innerFlange_mm || 0) + equal;
-      byId.set(id, { ...c, length_mm: equal, _lengthSource: "equal_flange" });
+      byId.set(id, { ...c, length_mm: equal, _lengthSource: "equal_flange", _flangeHost: pipeHost });
       return;
     }
+    if (equal && c.component === "Flange") { advance.set(id, equal); byId.set(id, { ...c, length_mm: equal, _lengthSource: "equal_flange" }); return; }
     advance.set(id, size);
     // Rett etter et bend finnes det alltid et mål fra hjørnet. Er det ikke lest, må det synes.
     if (THIN.has(c.component) && byId.get(parentOf(c))?.component !== "Bend") {
@@ -146,15 +160,18 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
         advance.set(host, advance.get(host) - size);
         // Målet slutter etter flensen. Koordinatkontrollen må bruke enden av hele målet.
         if (host === before) byId.get(host)._innerFlange_mm = (byId.get(host)._innerFlange_mm || 0) + size;
+        byId.set(id, { ...byId.get(id), _flangeHost: host });
         return;
       }
     }
+    // [FASE 6-FIKS] Blindflensen ytterst har sjelden mål på tegningen. Den flytter ingenting, så AI trenger ikke se på nytt.
+    if (c.component === "Flange" && !children.get(id).length && byId.get(parentOf(c))?.component === "Flange") { byId.set(id, flag(c, `Tykkelsen på den ytterste flensen er ikke oppgitt. Modellen viser ${size} mm`)); return; }
     byId.set(id, { ...flag(c, `Lengden er ikke lest fra tegningen. Modellen bruker standardmålet ${size} mm`), _estimatedLength: true });
   });
 
   // [FASE 5-FIKS] En støtte rett på et rør uten eget mål havner på enden av røret. Det er ikke lest.
   items.forEach((s) => {
-    if (s.component === "Support" && !(Number(s.offset_mm) > 0) && Number(byId.get(parentOf(s))?.length_mm) > 0 && byId.get(parentOf(s)).component === "Pipe") byId.set(String(s.id), { ...flag(byId.get(String(s.id)), "Målet fram til støtten er ikke lest, så plasseringen er usikker"), _unplaced: true });
+    if (isMark(s) && !(Number(s.offset_mm) > 0) && Number(byId.get(parentOf(s))?.length_mm) > 0 && byId.get(parentOf(s)).component === "Pipe") byId.set(String(s.id), { ...flag(byId.get(String(s.id)), `Målet fram til ${s.component === "Support" ? "støtten" : "gjennomføringen"} er ikke lest, så plasseringen er usikker`), _unplaced: true });
   });
 
   // Er bendet målt inn mot hjørnet, er det også et stykke ut av det. Uten rør imellom er det ikke lest.
@@ -251,10 +268,14 @@ export function checkEndpoints(components, endpoints) {
   });
   const good = [ref?.c, ...checks.filter((x) => x.ok).map((x) => x.c)];
   const readList = (wrong) => wrong.filter(([, , r]) => r.length).map(([, n, r]) => `${n.join("–")} ${r.slice(-8).join(", ")}`).join("; ");
-  const notes = checks.flatMap(({ c, wrong }) => {
+  // [FASE 6-FIKS] Er flere ender like mye feil, er det samme feil. Da er én melding nok.
+  const alike = (a, b) => a.length > 0 && a.length === b.length && a.every(([v, n], i) => n.join() === b[i][1].join() && Math.abs(v - b[i][0]) <= 5);
+  const notes = checks.flatMap(({ c, wrong }, at) => {
+    const first = checks.findIndex((x) => alike(x.wrong, wrong));
+    const more = wrong.length ? checks.filter((x, i) => i > at && alike(wrong, x.wrong)).length : 0;
     const where = wrong.length ? locate(path, c, good, ref.c) : "", lengths = readList(wrong);
     if (wrong.length) hints.push(`Enden ved del ${c.id} (${c.component} ${c.size_dn_nps}) stemmer ikke med koordinatene i retning ${wrong.map(([, n]) => n.join("–")).join(" og ")}. ${where ? `Feilen ligger trolig ${where}, for endene før det stemmer. ` : ""}Se på alle mål i den retningen fram til enden.${lengths ? ` Lest på strekket: ${lengths}. Er det flere tall langs det samme røret, også små, eller står et av dem på feil side av et hjørne?` : ""}`);
-    return wrong.length ? [`Enden ved ${c.component} ${c.size_dn_nps} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.${where ? ` Se på målene ${where}.` : ""}${lengths ? ` Lest på strekket: ${lengths}.` : ""}`] : [];
+    return wrong.length && first === at ? [`Enden ved ${c.component} ${c.size_dn_nps}${more ? ` og ${more === 1 ? "en ende" : `${more} ender`} til` : ""} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.${where ? ` Se på målene ${where}.` : ""}${lengths ? ` Lest på strekket: ${lengths}.` : ""}`] : [];
   });
   return { checked: rest.length, notes, hints };
 }
@@ -332,14 +353,15 @@ export function checkStructure(components, rows = []) {
 export function routeNotes(all, endpoints, rows = []) {
   const checked = checkStructure(all.map(withoutStructureFlags), rows), structure = checked.notes;
   // [FASE 6-FIKS] Strekkene mot kapplengdene. Regnes på nytt når en lengde rettes.
-  const cuts = checkCuts(checked.components, rows), ids = (runs) => new Set(cuts.trusted ? runs.flatMap((r) => r.pipes.map((p) => String(p.id))) : []);
+  const proof = checkEndpoints(checked.components, endpoints), found = checkCuts(checked.components, rows);
+  const cuts = proof.checked && !proof.notes.length ? { ...found, bad: found.bad.filter((r) => !r.allowance) } : found, ids = (runs) => new Set(cuts.trusted ? runs.flatMap((r) => r.pipes.map((p) => String(p.id))) : []);
   const good = ids(cuts.good), bad = ids(cuts.bad);
   const components = checked.components.map(({ _cutOk: _c, ...c }) => (bad.has(String(c.id)) ? flag(c, CUT) : good.has(String(c.id)) ? { ...c, _cutOk: true } : c));
   const ends = checkEndpoints(components, endpoints);
   const count = (test) => components.filter(test).length;
   const legs = count((c) => c._missingLeg), guessed = count((c) => c._estimatedLength);
   const computed = count((c) => c._lengthSource === "coordinates"), turned = count((c) => c._computedSkew);
-  const loose = count((c) => c._unplaced);
+  const loose = count((c) => c._unplaced && c.component === "Support"), decks = count((c) => c._unplaced && c.component === "DeckPenetration");
   const blank = count((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0));
   return { components, notes: [
     ...ends.notes,
@@ -350,6 +372,7 @@ export function routeNotes(all, endpoints, rows = []) {
     ...structure,
     ...(bad.size ? [`${cuts.bad.length} ${cuts.bad.length === 1 ? "rett strekk" : "rette strekk"} passer ikke med kapplengdene i materiallisten: ${cuts.bad.map((r) => Math.round(r.length)).join(", ")} mm fra hjørne til hjørne. ${cuts.matched} av ${cuts.total} passer.`] : []),
     ...(loose ? [`${loose} ${loose === 1 ? "støtte mangler" : "støtter mangler"} mål, så plasseringen er usikker. Rørene påvirkes ikke.`] : []),
+    ...(decks ? [`${decks} ${decks === 1 ? "gjennomføring mangler" : "gjennomføringer mangler"} mål, så plasseringen er usikker. Rørene påvirkes ikke.`] : []),
     ...(guessed ? [`${guessed} ${guessed === 1 ? "del mangler" : "deler mangler"} lest mål og har standardlengde. Se radene merket i tabellen.`] : []),
     ...(ends.checked ? [] : ["Målene er ikke kontrollert mot koordinater. AI fant dem ikke på tegningen."]),
   ] };
@@ -398,7 +421,7 @@ export function withoutJoints(extraIssues, rows) {
     const k = canonicalSizeKey(r.size_dn_nps);
     joints.set(k, (joints.get(k) || 0) + (Number(r.quantity) || 1));
   });
-  return extraIssues.flatMap((i) => {
+  return extraIssues.filter((i) => i.component !== "DeckPenetration").flatMap((i) => { // [FASE 6-FIKS] gjennomføringer står aldri i listen
     const left = i.component === "Flange" ? i.extra - (joints.get(i.size) || 0) : i.extra;
     return left > 0 ? [{ ...i, extra: left }] : [];
   });

@@ -3,7 +3,7 @@ import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
-import { moveFlangesOffWeldedValves } from "./flanges.js";
+import { moveFlangesOffWeldedValves, withFlangeLengths } from "./flanges.js";
 import { addGaskets } from "./gaskets.js";
 import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints } from "./routePlacement.js";
 
@@ -103,7 +103,7 @@ export const mergeAndCalculate = (lomItems, routeItems, originPoint) => {
 export function modelledItems(items = []) {
   return items.filter((i) => {
     const type = normalizeComponentName(i.component);
-    return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB", "Blindnav"].includes(type) && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
+    return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB", "Blindnav"].includes(type) && !/BASE ?PLATE/i.test(i.component || "") && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
   });
 }
 
@@ -183,7 +183,8 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed, facts.dimensions);
     const ordered = moveFlangesOffWeldedValves(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom); // [FASE 6-FIKS]
-    const base = addGaskets(closeRoute(ordered, answer.json?.endpoints, lom), answer.json?.endpoints, lom);
+    const sized = (list) => withFlangeLengths(list, lom, placeRoute);
+    const base = addGaskets(sized(closeRoute(sized(ordered), answer.json?.endpoints, lom)), answer.json?.endpoints, lom);
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg);
@@ -201,7 +202,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     if (run.truncated || !(run.ends.notes.length || run.structure.hints.length || (round === 1 ? run.guessed : pipesMissing(run)).length)) break;
     onProgress("Noe stemmer ikke. AI ser på de stedene en gang til");
     try {
-      const findings = [...run.ends.hints, ...run.structure.hints, ...run.guessed.map((c) => (c._missingLeg ? `Målet fra hjørnet av bendet fram til del ${c.id} (${c.component} ${c.size_dn_nps}) mangler. Er det på tegningen, er det et eget rør etter bendet.` : `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`)), ...(run.result.components.some((c) => c._unplaced) ? [`Støttene ${run.result.components.filter((c) => c._unplaced).map((c) => `del ${c.id}`).join(", ")} mangler "offset_mm". Les målet fram til hver støtte, og bruk "offset_from" når det går fra forrige støtte.`] : []), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
+      const findings = [...run.ends.hints, ...run.structure.hints, ...run.guessed.map((c) => (c._missingLeg ? `Målet fra hjørnet av bendet fram til del ${c.id} (${c.component} ${c.size_dn_nps}) mangler. Er det på tegningen, er det et eget rør etter bendet.` : `Del ${c.id} (${c.component} ${c.size_dn_nps}) mangler mål.`)), ...(run.result.components.some((c) => c._unplaced) ? [`Støttene og gjennomføringene ${run.result.components.filter((c) => c._unplaced).map((c) => `del ${c.id}`).join(", ")} mangler "offset_mm". Les målet fram til hver av dem, og bruk "offset_from" når det går fra den forrige. Går målet til enden av røret, bruk "offset_end_mm".`] : []), ...run.result.lomIssues.map((i) => `Mangler ${i.missing} × ${i.component} ${i.size}.`)];
       const next = build(await ask(prompt + getReviewPrompt(run.observed, findings), "MTO 3D - Kontroll"));
       if (!next || !isBetterRun(run, next)) break;
       run = next;

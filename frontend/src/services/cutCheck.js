@@ -1,6 +1,6 @@
 import { normalizeComponentName, resolveParent } from "./geometryEngine.js";
 import { parsePrimaryDN } from "./parseUtils.js";
-import { degreesBetween, elbowReach, pointOf, teeReach, vectorOf } from "./fittings.js";
+import { degreesBetween, elbowReach as standardReach, pointOf, teeReach, vectorOf } from "./fittings.js";
 
 /* ================================================================
    [FASE 6-FIKS] Kapplengdene i materiallisten som kontroll av målene.
@@ -11,6 +11,8 @@ const GAP_MM = 8;      // rotåpninger per rør
 const NO_PIPE_MM = 10; // to deler rett mot hverandre
 const MIN_RUNS = 5, MIN_SHARE = 0.7;
 const PASSES = new Set(["Support", "DeckPenetration", "Instrument", "Weldlet"]);
+// [FASE 6-FIKS] DN20-bend er 38 mm i ny og 29 mm i eldre standard. Da kan kapplengden ikke kontrolleres.
+const elbowReach = (dn, degrees) => (dn === 20 ? null : standardReach(dn, degrees));
 const straight = (a, b) => a && b && degreesBetween(a, b) < 1;
 
 /** Rette strekk mellom hjørner, med kapplengde der alle standardmålene er kjent. */
@@ -115,13 +117,15 @@ export function checkCuts(components, rows = []) {
   });
   let options = optionsFor(0), matched = assign(options);
   if (matched === null) return none;
-  [50, 100, 150, 200].forEach((extra) => {
-    const o = optionsFor(extra), n = assign(o);
+  const extras = [50, 100, 150, 200].map(optionsFor);
+  extras.forEach((o) => {
+    const n = assign(o);
     if (n !== null && n >= matched + 2) { options = o; matched = n; }
   });
   const fits = options.map((o, i) => (o.length ? assign(options, i) === matched : false));
   return {
     trusted: matched / runs.length >= MIN_SHARE, matched, total: runs.length,
-    good: runs.filter((_, i) => fits[i]), bad: runs.filter((_, i) => !fits[i]),
+    // [FASE 6-FIKS] Et rør med feltsveis har ofte tillegg i listen. Det kan også være en lesefeil, så koordinatene avgjør.
+    good: runs.filter((_, i) => fits[i]), bad: runs.filter((_, i) => !fits[i]).map((r) => (extras.some((o) => o[runs.indexOf(r)].length) ? { ...r, allowance: true } : r)),
   };
 }

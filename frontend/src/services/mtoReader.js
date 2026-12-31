@@ -1,5 +1,6 @@
 import { callVision, extractList } from "./aiClient.js";
 import { getMtoReadPrompt } from "./aiPrompts.js";
+import { normalizeComponentName } from "./geometryEngine.js";
 import { normalizeSizeToDN, sanitizeMTOData } from "./parseUtils.js";
 import { checkRows } from "./rowChecks.js";
 import { checkWithOcr } from "./ocrCheck.js";
@@ -18,6 +19,9 @@ const same = (a, b) => {
   if (a !== "" && b !== "" && a != null && b != null && Number.isFinite(na) && Number.isFinite(nb)) return na === nb;
   return norm(a) === norm(b);
 };
+// [FASE 6-FIKS] «Reducer» og «FIT RED CON», eller samme navn med og uten tillegg, er samme del.
+const sameField = (field, a, b) => same(a, b) || (field === "component" && !!norm(a) && !!norm(b)
+  && (normalizeComponentName(a) === normalizeComponentName(b) || norm(a).startsWith(norm(b)) || norm(b).startsWith(norm(a))));
 const partKey = (r) => String(r.item_no ?? "").split(/[\s,]+/).filter(Boolean).join(" ");
 const flag = (row, reason) => ({ ...row, _needsReview: true, _reviewReasons: [...(row._reviewReasons || []), reason] });
 
@@ -32,7 +36,7 @@ export function reconcileReads(first, second) {
     const other = take(row);
     if (!other) return flag(row, "Raden ble bare funnet i én av to lesninger");
     return Object.entries(COMPARED).reduce((acc, [field, label]) =>
-      same(row[field], other[field]) ? acc : flag(acc, `Lesningene er uenige om ${label}: ${row[field] ?? "–"} / ${other[field] ?? "–"}`), { ...row, _doubleRead: true });
+      sameField(field, row[field], other[field]) ? acc : flag(acc, `Lesningene er uenige om ${label}: ${row[field] ?? "–"} / ${other[field] ?? "–"}`), { ...row, _doubleRead: true });
   });
   return [...rows, ...pool.map((r) => flag(r, "Raden ble bare funnet i én av to lesninger"))];
 }

@@ -253,3 +253,14 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - PCF: pakning skrives som GASKET, nippel som PIPE. Koordinatene er de ekte når tegningen har dem. Linjenummer, rørklasse, revisjon, beskrivelse, materiale og varekode hentes fra listen bare når ett svar er mulig.
 - 3D-visning og tabell beholder lokale koordinater.
 - PASS: sluttpunktet treffer koordinatene, PCF leses inn igjen uten løse deler, tegninger uten koordinater får ingen pakning, eldre tegninger er uendret.
+
+## 6f Feil funnet på tre nye skannede tegninger
+- Mål på feil side av et bend: flyttes bare når enden ellers ikke stemmer, nøyaktig ett rør kan flyttes, og alle koordinater da stemmer. Flagges.
+- Flenslengde: regnes ut fra kapplengdene når minst to rette strekk i samme størrelse gir samme svar (±2 mm) og ikke noe annet svar passer like godt. Er det flere strekk enn to, må alle eller minst tre være enige.
+- Kapplengde som bare passer med monteringstillegg (50–200 mm): ikke meldt når alle endene stemmer med koordinatene. Ellers meldt som før. En flens på en nippel er målet minus nippelens lengde i listen.
+- En flens tar plass fra målet på sin egen side av flensskjøten. En blindflens ytterst ligger utenfor målet, og anslått lengde flagges.
+- Pakning: tykkelsen kan stå i listen («1.5MM»). Ellers som 6e, men én uteglemt sveiseåpning (2 mm) per retning tåles når bare én tykkelse er mulig.
+- Gjennomføring kan ha eget mål som en støtte. Målet kan gå til enden av røret. Uten mål er plasseringen usikker og flagges.
+- Samme avvik ved flere ender er én melding. Gjennomføring og fotplate er ikke avvik mot listen. To skrivemåter av samme del er ikke uenighet.
+- Viewer3D.jsx (frosset, åpnet for dette etter ønske fra bruker): bakken er matt, uten gjenskinn. Ingenting annet endres der.
+- PASS: rute med 300 mm på feil side av et bend treffer koordinatene, flenser får lengden kapplengdene krever, eldre tegninger er uendret.

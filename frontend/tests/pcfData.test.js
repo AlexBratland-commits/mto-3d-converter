@@ -60,7 +60,7 @@ test("Fase 6e: flens på ventil med sveiseender flyttes til den ene åpne enden"
   const moved = moveFlangesOffWeldedValves(branch(), valve('3/4" V-GATE BE 800LB'));
   assert.deepEqual(moved.map((x) => [x.component, x.connects_from]), [["Pipe", "START"], ["Valve", "1"], ["Nipple", "3"], ["Flange", "5"], ["Flange", "2"]]);
   const out = placeRoute(moved);
-  assert.deepEqual([span(out[1]), Math.round(out.at(-1).end_y)], [120, 585]);
+  assert.deepEqual([span(out[1]), Math.round(out.at(-1).end_y)], [120, 593]); // blindflensen ligger utenfor målet på nippelen
   assert.ok(!routeNotes(out, [], valve("BE")).notes.some((n) => /pakning/.test(n)));
   assert.match(toPcf(out).text, /^PIPE/m);
   assert.ok(!/MISC-COMPONENT/.test(toPcf(out).text));
