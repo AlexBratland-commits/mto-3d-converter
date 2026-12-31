@@ -19,6 +19,7 @@ const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
 const num = (v) => (Math.round(v * 1e4) / 1e4 + 0).toFixed(4);
 const xyz = (p) => p.map(num).join(" ");
 const sizesOf = (c) => String(c.size_dn_nps || "").split(/\s*[x×]\s*/i).map((s) => parsePrimaryDN(s)).filter(Boolean);
+const isCorner = (p) => ["Bend", "Tee"].includes(p.component) && !p.dir;
 const EXACT = new Set(["pcf", "drawing"]);
 
 const KEY = { Pipe: "PIPE", Flange: "FLANGE", Valve: "VALVE", Cap: "CAP", Instrument: "INSTRUMENT", Gasket: "GASKET", Nipple: "PIPE" };
@@ -44,9 +45,8 @@ export function insertGaskets(components) {
   });
 }
 
-export function toPcf(source = []) {
-  const components = insertGaskets(source);
-  const warnings = [], warn = (c, text) => warnings.push(`${c.component} nr. ${c.id}: ${text}`);
+/** [FASE 6-FIKS] Delene med egne ender: bend og T-stykker har fått standardmål, og rørene er kortet. Brukes av PCF og STEP. */
+export function resolveParts(components, warn = () => {}) {
   let parts = components.filter((c) => {
     if ([...pointOf(c, "start"), ...pointOf(c, "end")].every((v, i) => Number.isFinite(v) && c[["start_x", "start_y", "start_z", "end_x", "end_y", "end_z"][i]] != null)) return true;
     warn(c, "mangler plassering og er utelatt.");
@@ -55,7 +55,6 @@ export function toPcf(source = []) {
     const a = pointOf(c, "start"), b = pointOf(c, "end"), d = minus(b, a), len = length(d), sizes = sizesOf(c);
     return { c, component: c.component, a, b, len, dir: len > TOUCH_MM ? d.map((v) => v / len) : null, sizes, dn: sizes[0] || null, cut: { a: 0, b: 0 } };
   });
-  const isCorner = (p) => ["Bend", "Tee"].includes(p.component) && !p.dir;
   parts = mergePipes(parts, parts.filter(isCorner).map((p) => p.a));
 
   /** Delene som møtes i et punkt, med retning bort fra punktet. */
@@ -115,6 +114,14 @@ export function toPcf(source = []) {
     const middle = plus(p.a, p.dir, a + left / 2);
     joints.filter((j) => j.q === p).forEach((j) => { j.end.p = middle; });
   });
+
+  return parts;
+}
+
+export function toPcf(source = []) {
+  const components = insertGaskets(source);
+  const warnings = [], warn = (c, text) => warnings.push(`${c.component} nr. ${c.id}: ${text}`);
+  const parts = resolveParts(components, warn);
 
   const lines = ["ISOGEN-FILES ISOGEN.FLS", "UNITS-BORE MM", "UNITS-CO-ORDS MM", "UNITS-WEIGHT KGS", "UNITS-BOLT-DIA MM", "UNITS-BOLT-LENGTH MM"];
   const codes = new Map();

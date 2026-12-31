@@ -93,15 +93,16 @@ export function joinParts(components = []) {
   return [...out, ...gaskets];
 }
 
+const FACED = /pakning|gasket|valve|flange|blind/i;
 /** Hvilken ende av flensen som har skiven, og hvilken ende av reduksjonen som er størst. */
-function orient(c, all) {
+export function orient(c, all) {
   const flange = isType(c, /flange/i), reducer = isType(c, /reducer/i);
   if (!flange && !reducer) return c;
   const touching = (p) => all.filter((x) => x !== c && !isType(x, /support/i) && [startOf(x), endOf(x), ...(x.branch_points || [])].some((q) => len(sub(p, q)) <= ROUNDING));
   const [s, e] = [touching(startOf(c)), touching(endOf(c))];
   if (flange) {
-    const bolted = (list) => list.some((x) => isType(x, /pakning|valve|flange/i));
-    const welded = (list) => list.some((x) => !isType(x, /pakning|valve|flange/i));
+    const bolted = (list) => list.some((x) => isType(x, FACED));
+    const welded = (list) => list.some((x) => !isType(x, FACED));
     const face = welded(s) || (bolted(e) && !bolted(s)) ? "end" : welded(e) || (bolted(s) && !bolted(e)) ? "start" : null;
     return { ...c, _face: face };
   }
@@ -110,7 +111,7 @@ function orient(c, all) {
   return { ...c, _smallAtStart: !!small && small !== big && (has(s, small) || has(e, big)) && !has(s, big) };
 }
 
-const branchSize = (c) => {
+export const branchSize = (c) => {
   const second = String(c.size_dn_nps || "").split("x")[1];
   return second && (/-g\d+$/.test(String(c.id)) || isType(c, /weldlet/i)) ? { ...c, size_dn_nps: second } : null;
 };

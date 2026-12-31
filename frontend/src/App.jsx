@@ -1,11 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
-import { downloadStepFile } from "./services/stepExport";
+import { toStep } from "./services/stepSolids"; // [FASE 6-FIKS]
 import { downloadWorkbook, mtoRow } from "./services/workbookExport";
 import { buildUnits } from "./services/units";
 import { insulationSummary } from "./services/insulation";
 import { modelledItems } from "./services/analysis";
-import { parsePrimaryDN } from "./services/parseUtils";
 import { applyLengthEdits, routeNotes, staleNotes } from "./services/routePlacement";
 import { clearActiveProject, createProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
 import DrawingUploader from "./components/DrawingUploader";
@@ -15,7 +14,7 @@ import UnitsPanel from "./components/UnitsPanel";
 import ProcessPanel from "./components/ProcessPanel";
 import DiagnosticsPanel from "./components/DiagnosticsPanel";
 import ProjectManager from "./components/ProjectManager";
-import { toCad, toView } from "./services/cadSegments";
+import { toView } from "./services/cadSegments";
 import { withPcfData } from "./services/pcfData";
 import PCFEksport from "./components/PCFEksport";
 import DiffComparison from "./components/DiffComparison";
@@ -187,10 +186,12 @@ export default function App() {
     return withPcfData(components, { endpoints: diagnostics.endpoints, origin: diagnostics.origin, rows: resultLom, process: page?.process });
   }, [components, diagnostics, resultLom, pages]);
   const insulation = useMemo(() => insulationSummary(components || []), [components]);
+  // [FASE 6-FIKS] Ekte former. Lokale koordinater, for store tall gir unøyaktig modell i CAD.
   const exportStep = () => {
-    const unknown = components.filter((c) => c.component !== "Support" && !parsePrimaryDN(c.size_dn_nps)).length;
-    if (!downloadStepFile(toCad(components), "MTO_Export.stp")) notify("Ingen brukbare koordinater, så det ble ikke laget noen STEP-fil.", "warn");
-    else if (unknown) notify(`${unknown} komponenter mangler størrelse og fikk 50 mm diameter i STEP-filen. Rett dem i tabellen.`, "warn");
+    const { text, warnings } = toStep(withPcfData(components, { rows: resultLom }));
+    if (!text) { notify("Ingen brukbare koordinater, så det ble ikke laget noen STEP-fil.", "warn"); return; }
+    saveFile(new Blob([text], { type: "application/step" }), "MTO_Export.stp");
+    if (warnings.length) notify(`STEP-filen er laget. ${warnings.slice(0, 3).join(" ")}${warnings.length > 3 ? ` Og ${warnings.length - 3} til.` : ""}`, "warn");
   };
   const exportZip = async () => {
     const { default: JSZip } = await import("jszip");

@@ -276,3 +276,12 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Pakning: står det siste punktet på en flens eller ventil, kan pakningen utenfor være med i koordinaten. Brukes bare når listen har nok pakninger, og alle retninger da gir samme tykkelse.
 - PCF: bend får varekode fra raden med samme vinkel (45 eller 90).
 - PASS: hvert punkt har test med oppdiktede tall, eldre tegninger er uendret.
+
+## 6h STEP med ekte former (godkjent av bruker)
+- Ny fil `services/stepSolids.js`. `stepExport.js` er fortsatt frosset og urørt. Appens STEP-knapp bruker den nye.
+- Bend er ekte bue med standardradius, og naborørene kortes like mye (samme beregning som PCF). T-stykke er løp og gren.
+- Overgang er kjegle mellom de to ytterdiametrene. Flens har skive og hals etter ASME B16.5 for størrelse og trykklasse.
+- Trykklassen hentes bare fra listen, når ett svar er mulig. Uten trykklasse tegnes flensen med rørets diameter, og det varsles. Aldri et anslag.
+- Støtte, gjennomføring, olet og andre deler uten lengde er merker og er ikke med i filen.
+- Lokale koordinater beholdes. Ventil har rørets diameter, fordi ventilhuset ikke er målt på tegningen.
+- PASS: et uavhengig CAD-bibliotek leser filen, alle legemer er lukkede og gyldige, volum og ytre mål stemmer med fasit.

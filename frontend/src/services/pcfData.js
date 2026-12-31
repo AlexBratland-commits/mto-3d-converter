@@ -1,4 +1,5 @@
 import { normalizeComponentName, resolveParent } from "./geometryEngine.js";
+import { flangeClass } from "./flangeStandard.js";
 import { isGasket, withBranchFlangeSize } from "./flanges.js";
 import { canonicalSizeKey } from "./parseUtils.js";
 import { degreesBetween, vectorOf } from "./fittings.js";
@@ -38,6 +39,8 @@ export function withPcfData(components, { endpoints, origin = null, rows: list =
     // Passer flere ulike rader, vet vi ikke hvilken det er. Feltet står da tomt.
     const pick = (f) => { const values = new Set(own.map((r) => String(r[f] ?? "").trim())); return values.size === 1 ? [...values][0] || null : null; };
     FIELDS.forEach((f) => { if (!c[f]) { const v = pick(f); if (v) c[f] = v; } });
+    // Trykklassen er den samme på alle radene som passer, ellers er den ukjent. Brukes til flensmålene i STEP.
+    if (c.component === "Flange" && !c.rating) { const classes = new Set(own.map((r) => flangeClass(r.rating, r.description))); if (classes.size === 1 && [...classes][0]) c.rating = `${[...classes][0]}LB`; }
     if (process) { c.line_no ||= process.line_no || null; c.piping_class ||= process.piping_class || null; c.revision ||= process.revision || null; }
     return c;
   });
