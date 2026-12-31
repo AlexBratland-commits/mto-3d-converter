@@ -233,8 +233,12 @@ function locate(path, failing, good, ref) {
 /** Punktene med koordinater på tegningen, og hvor langt modellen er fra dem. Uten et helt punkt finnes det ikke noe utgangspunkt. */
 export function controlPoints(components, endpoints) {
   const num = (v) => (v === null || v === undefined || v === "" ? NaN : Number(String(v).replace(/\s/g, "")));
+  // [FASE 6-FIKS] Står det en støtte eller gjennomføring på røret, er det delt i to. Enden er da enden av siste stykke.
+  const byId = new Map(components.map((c) => [String(c.id), c]));
+  const pipeOf = (c) => { let p = byId.get(String(c.connects_from)); for (let n = 0; isMark(p) && n < components.length; n++) p = byId.get(String(p.connects_from)); return p; };
+  const lastPiece = (c) => { let at = c; for (let n = 0; n < components.length; n++) { const next = components.find((x) => x._splitFrom_mm && x !== at && pipeOf(x) === at); if (!next) break; at = next; } return at; };
   const known = (Array.isArray(endpoints) ? endpoints : []).flatMap((e) => {
-    const c = components.find((x) => String(x.id) === String(e?.component_id));
+    const own = components.find((x) => String(x.id) === String(e?.component_id)), c = own?.component === "Pipe" && e.at !== "start" ? lastPiece(own) : own;
     const real = [num(e?.east), num(e?.north), num(e?.el)];
     if (!c || !Number.isFinite(c.start_x) || !real.some((v) => Number.isFinite(v))) return [];
     const s = e.at === "start" ? "start" : "end";

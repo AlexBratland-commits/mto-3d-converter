@@ -1,0 +1,43 @@
+# Grunnlag for uavhengig revisjon
+
+Kontrollørene endrer ikke kode. De undersøker samme commit og ser ikke hverandres funn.
+
+## Slik henger appen sammen
+Alt kjører i nettleseren. AI kalles via OpenRouter med brukerens egen nøkkel. AI leser, koden regner, og usikkerhet flagges.
+
+| Steg | Filer i `frontend/src/services` |
+|---|---|
+| Tekst og streker fra PDF, uten AI | `pdfTextLayer.js`, `pdfVectors.js`, `isoRoute.js` |
+| Materialliste med AI, og kontroll mot OCR | `mtoReader.js`, `ocr.js`, `ocrCheck.js`, `rowChecks.js` |
+| Rute med AI | `aiPrompts.js`, `aiClient.js`, `analysis.js` |
+| Plassering av deler | `geometryEngine.js`, `routePlacement.js`, `marks.js` |
+| Kontroll og rettelser | `closure.js`, `cutCheck.js`, `flanges.js`, `gaskets.js` |
+| Standardmål | `fittings.js` (B16.9), `flangeStandard.js` (B16.5) |
+| PCF inn og ut | `pcfImport.js`, `isogenPcf.js`, `pcfData.js`, `pcfExport.js` |
+| STEP ut | `cadSegments.js`, `stepSolids.js` |
+
+Kravene står i `CLAUDE.md` og `docs/FASE3_SPEC.md` til `docs/FASE5_SPEC.md`. `backend/` brukes ikke av appen.
+
+## Se særlig på
+1. Rettelser som gjøres automatisk i `closure.js` og `flanges.js`: kan en løsning gå opp og likevel være feil?
+2. Steder der standardmål brukes når målet mangler. Blir det alltid flagget?
+3. Om en del kan bli borte eller få feil lengde uten varsel, både med og uten AI.
+4. Om PCF og STEP alltid har samme mål som modellen.
+5. Sikkerhet: innlesing av PDF, Excel og prosjektfiler, og API-nøkkelen i nettleserens lagring.
+
+## Kjente begrensninger
+- AI kan lese feil. Uten koordinater eller kapplengder på tegningen kan det passere.
+- Runde mål som 500 og 1000 kan bli merket som mulig gjetning selv om de er riktig lest.
+- Uten AI plasseres ikke støtter som er merket med navn i stedet for posisjonsnummer. De meldes som manglende.
+- Nipoflenser kan henge løst i PCF. Høyden på en weldolet er et anslag når den ikke er målt.
+- Små blindflenser kan bli kalt brilleblind. Merkede ventiler kan telles to ganger i Enheter.
+- Skillet mellom flens og rør er usikkert inntil 3 mm når sveiseåpningen ikke er oppgitt.
+- PCF er ikke prøvd i kundens program, og STEP er ikke prøvd i Inventor av utviklerne.
+
+## Tester
+Kjør `npm install` og `npm test` i `frontend/`. Prøvesettet i `testdata/fasit` går fra ekte PDF til PCF og STEP mot håndregnet fasit.
+Det måler appen, ikke AI-modellen. Skjermbildene har ingen faste tester.
+
+## Slik skal funn leveres
+Fil og linje, hva som går galt, inndata som viser det, forventet og faktisk svar, og alvorlighet. Skill mellom bekreftet og antatt.
+Bruk bare oppdiktede tegninger. Kundetegninger skal ikke lastes opp uten kundens tillatelse.

@@ -305,3 +305,11 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Et støttemål som er lengre enn røret, gir ukjent plass og ikke enden av røret.
 - Deler lest direkte fra strekene i PDF-en eller fra en PCF beholder lengde og koordinater. De skal ikke plasseres på nytt med standardmål.
 - PASS: hvert punkt har test med oppdiktede tall, hele løypen er kjørt i nettleseren, og STEP med ventilmål er gyldig i et uavhengig CAD-bibliotek.
+
+## 6k Prøvesett med fasit og test av hele løypen
+- `testdata/fasit`: seks oppdiktede tegninger som ekte PDF, med håndregnet fasit i `fasit.json`. Fasiten skal aldri lages av appen.
+  1. Rett rør med to bend. 2. T-stykke og weldolet. 3. Lang ventil med flenser og pakninger. 4. Skrått rør og fall. 5. Støtter og gjennomføring målt fra hver sin ende. 6. Et mål mangler.
+- Automatisk test: PDF-filen leses, ruten bygges, og PCF og STEP skrives. PCF leses inn igjen og kontrolleres mot fasiten. AI-svaret er en fast, riktig avlesning, så testen måler appen og ikke AI-modellen.
+- Koordinaten i enden av et rør med støtte eller gjennomføring gjelder enden av hele røret, ikke det første stykket. Et riktig lest rør skal ikke gi avvik.
+- Dokumentasjonen beskriver dagens app. Revisjonsgrunnlaget ligger i `docs/REVISJON.md`.
+- PASS: listen, alle punkter og lengder stemmer innen 1 mm, og kapplengder ved flens innen 3 mm. Tegning 6 gir varsel og ingen oppdiktet lengde. Kundetegningene gir samme resultat som før.

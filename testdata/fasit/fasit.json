@@ -1,0 +1,128 @@
+{
+  "1-to-bend": {
+    "utenAI": true,
+    "start": [10000, 20000, 5000],
+    "mto": [["1", "Pipe", "DN200", 1, 695], ["2", "Pipe", "DN200", 1, 890], ["3", "Pipe", "DN200", 1, 395], ["4 5", "Bend", "DN200", 2, null]],
+    "punkter": {"1": [0, 0, 1000], "3": [1500, 0, 1000], "5": [1500, 700, 1000]},
+    "rorlengder_ferdig_kappet": [695, 890, 395],
+    "varsler": [],
+    "avlesning": {
+      "components": [
+        {"id": "1", "connects_from": "START", "component": "Pipe", "size_dn_nps": "DN200", "direction": "UP", "length_mm": 1000, "dimension_text": "1000"},
+        {"id": "2", "connects_from": "1", "component": "Elbow", "size_dn_nps": "DN200", "direction": "UP-to-E", "length_mm": null, "dimension_text": null},
+        {"id": "3", "connects_from": "2", "component": "Pipe", "size_dn_nps": "DN200", "direction": "E", "length_mm": 1500, "dimension_text": "1500"},
+        {"id": "4", "connects_from": "3", "component": "Elbow", "size_dn_nps": "DN200", "direction": "E-to-N", "length_mm": null, "dimension_text": null},
+        {"id": "5", "connects_from": "4", "component": "Pipe", "size_dn_nps": "DN200", "direction": "N", "length_mm": 700, "dimension_text": "700"}
+      ],
+      "endpoints": [
+        {"component_id": "1", "at": "start", "east": 10000, "north": 20000, "el": 5000},
+        {"component_id": "2", "at": "end", "east": null, "north": null, "el": 6000},
+        {"component_id": "4", "at": "end", "east": null, "north": null, "el": 6000}
+      ]
+    }
+  },
+  "2-t-stykke-og-olet": {
+    "utenAI": false,
+    "start": [11000, 21000, 3000],
+    "mto": [
+      ["1", "Pipe", "DN150", 1, 657],
+      ["2", "Pipe", "DN150", 1, 1057],
+      ["3", "Pipe", "DN80", 1, 476],
+      ["4", "Pipe", "DN20", 1, 130],
+      ["5", "Tee", "DN150xDN80", 1, null],
+      ["6", "Weldlet", "DN150xDN20", 1, null]
+    ],
+    "punkter": {"1": [800, 0, 0], "3": [1400, 0, 0], "5": [2000, 0, 0], "6": [800, 0, 600], "7": [1400, 250, 0]},
+    "rorlengder_ferdig_kappet": [657, 1057, 476],
+    "varsler": [],
+    "avlesning": {
+      "components": [
+        {"id": "1", "connects_from": "START", "component": "Pipe", "size_dn_nps": "DN150", "direction": "E", "length_mm": 800, "dimension_text": "800"},
+        {"id": "2", "connects_from": "1", "component": "Tee", "size_dn_nps": "DN150xDN80", "direction": "E", "length_mm": null, "dimension_text": null},
+        {"id": "3", "connects_from": "2", "component": "Pipe", "size_dn_nps": "DN150", "direction": "E", "length_mm": 600, "dimension_text": "600"},
+        {"id": "4", "connects_from": "3", "component": "Weldlet", "size_dn_nps": "DN150xDN20", "direction": "N", "length_mm": null, "dimension_text": null},
+        {"id": "5", "connects_from": "4", "component": "Pipe", "size_dn_nps": "DN150", "direction": "E", "length_mm": 600, "dimension_text": "600"},
+        {"id": "6", "connects_from": "BRANCH:2", "component": "Pipe", "size_dn_nps": "DN80", "direction": "UP", "length_mm": 600, "dimension_text": "600"},
+        {"id": "7", "connects_from": "BRANCH:4", "component": "Pipe", "size_dn_nps": "DN20", "direction": "N", "length_mm": 250, "dimension_text": "250"}
+      ],
+      "endpoints": [{"component_id": "1", "at": "start", "east": 11000, "north": 21000, "el": 3000}, {"component_id": "5", "at": "end", "east": 13000, "north": 21000, "el": 3000}]
+    }
+  },
+  "3-lang-ventil": {
+    "utenAI": false,
+    "start": [12000, 22000, 4000],
+    "mto": [["1", "Pipe", "DN100", 1, 816], ["2", "Pipe", "DN100", 1, 616], ["3", "Flange", "DN100", 2, null], ["4", "Gasket", "DN100", 2, null], ["6", "Valve", "DN100", 1, null]],
+    "punkter": {"2": [900, 0, 0], "3": [2153, 0, 0], "5": [2856, 0, 0]},
+    "lengder": {"3": 1250},
+    "pakning_mm": 3,
+    "rorlengder_ferdig_kappet": [816, 616],
+    "kapp_toleranse_mm": 3,
+    "varsler": [],
+    "avlesning": {
+      "components": [
+        {"id": "1", "connects_from": "START", "component": "Pipe", "size_dn_nps": "DN100", "direction": "E", "length_mm": 900, "dimension_text": "900"},
+        {"id": "2", "connects_from": "1", "component": "Flange", "size_dn_nps": "DN100", "direction": "E", "length_mm": null, "dimension_text": null},
+        {"id": "3", "connects_from": "2", "component": "Valve", "size_dn_nps": "DN100", "direction": "E", "length_mm": 1250, "dimension_text": "1250"},
+        {"id": "4", "connects_from": "3", "component": "Flange", "size_dn_nps": "DN100", "direction": "E", "length_mm": null, "dimension_text": null},
+        {"id": "5", "connects_from": "4", "component": "Pipe", "size_dn_nps": "DN100", "direction": "E", "length_mm": 700, "dimension_text": "700"}
+      ],
+      "endpoints": [{"component_id": "1", "at": "start", "east": 12000, "north": 22000, "el": 4000}, {"component_id": "5", "at": "end", "east": 14856, "north": 22000, "el": 4000}]
+    }
+  },
+  "4-skraatt-og-fall": {
+    "utenAI": false,
+    "start": [13000, 23000, 7000],
+    "mto": [["1", "Pipe", "DN80", 1, 949], ["2", "Pipe", "DN80", 1, 464], ["3", "Pipe", "DN80", 1, 549], ["4 5", "Bend", "DN80", 2, null]],
+    "punkter": {"1": [1000, 0, 0], "3": [1400, 400, 0], "5": [2000, 400, -6]},
+    "rorlengder_ferdig_kappet": [949, 464, 549],
+    "varsler": [],
+    "avlesning": {
+      "components": [
+        {"id": "1", "connects_from": "START", "component": "Pipe", "size_dn_nps": "DN80", "direction": "E", "length_mm": 1000, "dimension_text": "1000"},
+        {"id": "2", "connects_from": "1", "component": "Elbow", "size_dn_nps": "DN80", "direction": "E-to-NE", "length_mm": null, "dimension_text": null},
+        {"id": "3", "connects_from": "2", "component": "Pipe", "size_dn_nps": "DN80", "direction": "NE", "length_mm": null, "dimension_text": null, "skew": {"E": 400, "N": 400}},
+        {"id": "4", "connects_from": "3", "component": "Elbow", "size_dn_nps": "DN80", "direction": "NE-to-E", "length_mm": null, "dimension_text": null},
+        {"id": "5", "connects_from": "4", "component": "Pipe", "size_dn_nps": "DN80", "direction": "E", "length_mm": 600, "dimension_text": "600", "fall": "1:100", "fall_direction": "with"}
+      ],
+      "endpoints": [{"component_id": "1", "at": "start", "east": 13000, "north": 23000, "el": 7000}, {"component_id": "5", "at": "end", "east": 15000, "north": 23400, "el": 6994}]
+    }
+  },
+  "5-stotter": {
+    "utenAI": true,
+    "start": [14000, 24000, 8000],
+    "mto": [["1", "Pipe", "DN150", 1, 2771], ["2", "Pipe", "DN150", 1, 971], ["3", "Bend", "DN150", 1, null], ["4 5", "Support", "DN150", 2, null]],
+    "punkter": {"1": [3000, 0, 0], "3": [3000, 1200, 0], "4": [500, 0, 0], "5": [2300, 0, 0], "6": [3000, 450, 0]},
+    "rorlengder_ferdig_kappet": [2771, 971],
+    "varsler": [],
+    "avlesning": {
+      "components": [
+        {"id": "1", "connects_from": "START", "component": "Pipe", "size_dn_nps": "DN150", "direction": "E", "length_mm": 3000, "dimension_text": "3000"},
+        {"id": "2", "connects_from": "1", "component": "Elbow", "size_dn_nps": "DN150", "direction": "E-to-N", "length_mm": null, "dimension_text": null},
+        {"id": "3", "connects_from": "2", "component": "Pipe", "size_dn_nps": "DN150", "direction": "N", "length_mm": 1200, "dimension_text": "1200"},
+        {"id": "4", "connects_from": "1", "component": "Support", "size_dn_nps": "DN150", "direction": "E", "length_mm": null, "dimension_text": null, "offset_mm": 500},
+        {"id": "5", "connects_from": "1", "component": "Support", "size_dn_nps": "DN150", "direction": "E", "length_mm": null, "dimension_text": null, "offset_end_mm": 700},
+        {"id": "6", "connects_from": "3", "component": "DeckPenetration", "size_dn_nps": "DN150", "direction": "N", "length_mm": null, "dimension_text": null, "offset_mm": 450}
+      ],
+      "endpoints": [{"component_id": "1", "at": "start", "east": 14000, "north": 24000, "el": 8000}, {"component_id": "3", "at": "end", "east": 17000, "north": 25200, "el": 8000}]
+    }
+  },
+  "6-mangler-maal": {
+    "utenAI": false,
+    "start": null,
+    "mto": [["1", "Pipe", "DN150", 1, 771], ["2", "Pipe", "DN150", 1, null], ["3", "Pipe", "DN150", 1, 271], ["4 5", "Bend", "DN150", 2, null]],
+    "punkter": {"1": [1000, 0, 0]},
+    "rorlengder_ferdig_kappet": null,
+    "ukjent_lengde": ["3"],
+    "varsler": ["rør mangler mål"],
+    "avlesning": {
+      "components": [
+        {"id": "1", "connects_from": "START", "component": "Pipe", "size_dn_nps": "DN150", "direction": "E", "length_mm": 1000, "dimension_text": "1000"},
+        {"id": "2", "connects_from": "1", "component": "Elbow", "size_dn_nps": "DN150", "direction": "E-to-UP", "length_mm": null, "dimension_text": null},
+        {"id": "3", "connects_from": "2", "component": "Pipe", "size_dn_nps": "DN150", "direction": "UP", "length_mm": null, "dimension_text": null},
+        {"id": "4", "connects_from": "3", "component": "Elbow", "size_dn_nps": "DN150", "direction": "UP-to-E", "length_mm": null, "dimension_text": null},
+        {"id": "5", "connects_from": "4", "component": "Pipe", "size_dn_nps": "DN150", "direction": "E", "length_mm": 500, "dimension_text": "500"}
+      ],
+      "endpoints": []
+    }
+  }
+}

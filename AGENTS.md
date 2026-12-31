@@ -35,7 +35,10 @@ ResultsPanel.jsx
 
 ## Kjente begrensninger (dokumentert, ikke bugs)
 - Bends renderes som punktmarkører (fase 3: torus fra hjørnetangenter)
-- STEP-eksport: bends fra AI-rute = 1 mm-stubber. ISOGEN-PCF gir ekte buer
+- STEP-eksport (`stepSolids.js`): ekte former. Bend uten kjent radius og ventilhus
+  uten mål fra datablad er forenklet. `stepExport.js` er den gamle eksporten
+- Skillet mellom flens og rør er usikkert inntil 3 mm når listen ikke oppgir
+  sveiseåpning. Totalmålet påvirkes ikke
 - AI-visjonsvarians: 63–95 % komponenter på samme tegning (2.5 Flash)
 - Håndskrevne MTO-er: AI-lesing = utkast, mennesket er kalibrator
 
