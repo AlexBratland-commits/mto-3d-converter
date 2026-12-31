@@ -294,3 +294,14 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Nipoflange lest som olet + rør + flens: røret er nipoflangen når listen har nøyaktig én nipoflange, modellen har nøyaktig én olet for mye og én flens for lite i størrelsen, og bare én gren har dette mønsteret. Raden flagges.
 - STEP: ventil mot en flens får skive etter B16.5 i den enden. Ventilhus, spindel og ratt står ikke på tegningen og tegnes ikke.
 - PASS: hvert punkt har test med oppdiktede tall, flertydige tilfeller røres ikke, eldre tegninger er uendret, og ventilen er et gyldig legeme i et uavhengig CAD-bibliotek.
+
+## 6j Støttemål, vis på tegningen og ventilmål (godkjent av bruker)
+- Mangler støtter eller gjennomføringer mål etter vanlig gjennomgang, stilles ett eget spørsmål om bare dem. Svaret endrer bare mål og plass på de merkene, aldri rør. Det brukes bare når færre merker mangler plass og ingenting annet blir dårligere. Feiler kallet, beholdes modellen.
+- En støtte kan stå på et bend uten mål. Bendet må være naboen til røret støtten står på.
+- Modellvisningen lister radene som må kontrolleres. Klikk viser tegningen, zoomet til stedet. AI peker ut stedene i ett kall, først når brukeren klikker. Plassen merkes «omtrent», og punkter utenfor bildet forkastes. Uten svar vises hele tegningen.
+- «Stemmer» tar bort merket når mennesket har kontrollert raden. Rader uten lest mål kan ikke godkjennes slik, der må målet skrives inn. Det gjelder også standardmål. Tykkelsen på en ytterste flens kan godkjennes, den flytter ingenting.
+- Mål til en støtte eller gjennomføring kan skrives inn fra start eller ende av det rette strekket. Flere mål kan legges sammen med pluss. Utenfor strekket avvises det.
+- Ventilmål fra datablad (husdiameter, høyde fra senter, diameter på ratt eller aktuator, retning) skrives inn av brukeren og gir en enkel omhylling i STEP. Tomt felt tegnes ikke. Høyde uten retning, eller retning langs røret, varsles.
+- Et støttemål som er lengre enn røret, gir ukjent plass og ikke enden av røret.
+- Deler lest direkte fra strekene i PDF-en eller fra en PCF beholder lengde og koordinater. De skal ikke plasseres på nytt med standardmål.
+- PASS: hvert punkt har test med oppdiktede tall, hele løypen er kjørt i nettleseren, og STEP med ventilmål er gyldig i et uavhengig CAD-bibliotek.

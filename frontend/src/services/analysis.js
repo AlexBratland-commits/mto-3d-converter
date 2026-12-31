@@ -5,6 +5,7 @@ import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPromp
 import { callVision, extractList } from "./aiClient.js";
 import { dropFlangeBeforePlug, moveFlangesOffWeldedValves, nameFromList, nippoFromBranch, withBranchFlangeSize, withFlangeLengths } from "./flanges.js";
 import { addGaskets } from "./gaskets.js";
+import { getMarksPrompt, withMarkAnswer } from "./marks.js";
 import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints } from "./routePlacement.js";
 
 /* ================================================================
@@ -141,7 +142,9 @@ const toRouteItem = (raw) => {
 
 function mergeSafely(lomItems, items, origin) {
   try {
-    return mergeAndCalculate(lomItems, placeRoute(items, origin), origin); // [FASE 5-FIKS]
+    // [FASE 6-FIKS] Deler fra PCF eller fra strekene i PDF-en har allerede sin plass. Den skal ikke regnes på nytt.
+    const placed = items.length > 0 && items.every((c) => ["start_x", "start_y", "start_z", "end_x", "end_y", "end_z"].every((k) => Number.isFinite(c[k])));
+    return mergeAndCalculate(lomItems, placed ? items : placeRoute(items, origin), origin); // [FASE 5-FIKS]
   } catch (err) {
     console.warn("mergeAndCalculate feilet, tvinger lineær geometri:", err);
     return {
@@ -215,6 +218,22 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   if (run !== first) {
     run = { ...run, base: markChanges(first.base, run.base), second: true };
     run.result = mergeSafely(lom, run.base, origin);
+  }
+  // [FASE 6-FIKS] Støtter og gjennomføringer uten mål får ett eget, kort spørsmål. Resten av modellen røres ikke.
+  if (run.unplaced && !run.truncated) {
+    onProgress("Leter etter mål til støtter og gjennomføringer");
+    try {
+      const ids = run.result.components.filter((c) => c._unplaced).map((c) => String(c.id));
+      const { json } = await callVision({ apiKey, model, images, prompt: getMarksPrompt(run.observed, ids), maxTokens: 8000, timeoutMs: 120000, retry: false, title: "MTO 3D - Støtter", system: "Du leser bare mål til støtter og gjennomføringer på en ISO-tegning. Returner KUN JSON." });
+      const next = build({ ...run, json: { ...run.json, components: withMarkAnswer(extractList(run.json, ["components"]), json?.marks, ids) } });
+      if (next && isBetterRun(run, next)) {
+        const noted = new Map(run.base.map((c) => [String(c.id), (c._reviewReasons || []).filter((r) => /i ny gjennomgang/.test(r))]));
+        next.base = next.base.map((c) => { const own = noted.get(String(c.id)); return own?.length ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), ...own] } : c; });
+        run = { ...next, second: run.second, result: mergeSafely(lom, next.base, origin) };
+      }
+    } catch (err) {
+      console.warn("Spørsmålet om støtter feilet, beholder modellen:", err);
+    }
   }
   const { truncated, dims, base, ends } = run;
   let { result } = run;

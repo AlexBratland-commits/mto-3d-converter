@@ -76,7 +76,10 @@ export function expandMeasures(source) {
 
   items.filter((c) => isMark(c) && Number(c.offset_mm) > 0).sort((a, b) => b.offset_mm - a.offset_mm).forEach(({ id }) => {
     const s = out.find((c) => c.id === id), pipe = pipeBefore(s), at = Number(s.offset_mm);
+    // [FASE 6-FIKS] Et mål som er lengre enn røret, er feil lest. Da er plassen ukjent. Et merke som alt er plassert, røres ikke.
+    if (pipe && !pipe._skew && !s._measured && Number(pipe.length_mm) > 0 && at > Number(pipe.length_mm) + 1) s.offset_mm = null;
     if (!pipe || pipe._skew || !(Number(pipe.length_mm) > at)) return;
+    s._measured = true;
     const rest = { ...pipe, id: newId(`${pipe.id}b`), connects_from: s.id, length_mm: Number(pipe.length_mm) - at, dimension_text: null, _splitFrom_mm: pipe.length_mm };
     // Alt som hang på enden av røret eller støtten, henger nå på siste rørstykke.
     // Støtter som står tidligere på samme rør, blir på første rørstykke. [FASE 5-FIKS]
@@ -356,9 +359,9 @@ export function routeNotes(all, endpoints, rows = []) {
   const proof = checkEndpoints(checked.components, endpoints), found = checkCuts(checked.components, rows);
   const cuts = proof.checked && !proof.notes.length ? { ...found, bad: found.bad.filter((r) => !r.allowance) } : found, ids = (runs) => new Set(cuts.trusted ? runs.flatMap((r) => r.pipes.map((p) => String(p.id))) : []);
   const good = ids(cuts.good), bad = ids(cuts.bad);
-  const components = checked.components.map(({ _cutOk: _c, ...c }) => (bad.has(String(c.id)) ? flag(c, CUT) : good.has(String(c.id)) ? { ...c, _cutOk: true } : c));
+  const components = checked.components.map(({ _cutOk: _c, ...c }) => (bad.has(String(c.id)) && !c._approved ? flag(c, CUT) : good.has(String(c.id)) ? { ...c, _cutOk: true } : c));
   const ends = checkEndpoints(components, endpoints);
-  const count = (test) => components.filter(test).length;
+  const count = (test) => components.filter((c) => !c._approved && test(c)).length; // [FASE 6-FIKS] kontrollert av mennesket teller ikke
   const legs = count((c) => c._missingLeg), guessed = count((c) => c._estimatedLength);
   const computed = count((c) => c._lengthSource === "coordinates" && c.component === "Pipe"), flanges = count((c) => c._lengthSource === "coordinates" && c.component === "Flange"), turned = count((c) => c._computedSkew);
   const loose = count((c) => c._unplaced && c.component === "Support"), decks = count((c) => c._unplaced && c.component === "DeckPenetration");

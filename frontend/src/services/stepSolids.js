@@ -1,5 +1,6 @@
 import { arcPoints, branchSize, orient, toSegments } from "./cadSegments.js";
 import { pointOf } from "./fittings.js";
+import { getVector } from "./geometryEngine.js";
 import { flangeClass, flangeSize } from "./flangeStandard.js";
 import { parsePrimaryDN, PIPE_STANDARDS } from "./parseUtils.js";
 import { insertGaskets, resolveParts } from "./pcfExport.js";
@@ -119,9 +120,17 @@ export function toStep(source = [], { fileName = "MTO_Export.stp", now = new Dat
     if (p.component === "Weldlet" && odOf(p.sizes[1])) { straight(name, p.a, p.b, odOf(p.sizes[1]) / 2); return; }
     if (p.component === "Valve") { // flensene på ventilen følger flensen den er skrudd til
       const faceAt = (at) => { const f = parts.find((q) => q.component === "Flange" && !q.gone && q.dir && q.dn === p.dn && [q.a, q.b].some((x) => size(sub(x, at)) <= 7)); return f && flangeSize(f.dn, flangeClass(f.c.rating, f.c.description)); };
+      // Omhylling etter databladet: huset rundt røret, og spindel med ratt eller aktuator ut til oppgitt høyde.
+      const own = c._valve || {}, body = Math.max(r, (Number(own.body) || 0) / 2), top = Number(own.height) || 0;
+      if (top > 0) {
+        const to = getVector(own.direction), middle = add(p.a, p.dir, p.len / 2);
+        if (to && Math.abs(to.reduce((n, v, i) => n + v * p.dir[i], 0)) < 0.01) straight(`${name} spindel`, middle, add(middle, to, top), (Number(own.wheel) || 2 * r) / 2);
+        else note("spindle", c);
+      }
       const [a, b] = [faceAt(p.a), faceAt(p.b)], [ta, tb] = [a?.thick || 0, b?.thick || 0];
+      if (!ta && !tb && body > r) { straight(name, p.a, p.b, body); return; }
       if (ta + tb > 0 && ta + tb < 0.8 * p.len) {
-        keep(w.revolve(name, p.a, p.dir, [...(a ? [[0, a.od / 2], [ta, a.od / 2]] : []), [ta, r], [p.len - tb, r], ...(b ? [[p.len - tb, b.od / 2], [p.len, b.od / 2]] : [])]));
+        keep(w.revolve(name, p.a, p.dir, [...(a ? [[0, a.od / 2], [ta, a.od / 2]] : []), [ta, body], [p.len - tb, body], ...(b ? [[p.len - tb, b.od / 2], [p.len, b.od / 2]] : [])]));
         return;
       }
     }
@@ -141,7 +150,7 @@ export function toStep(source = [], { fileName = "MTO_Export.stp", now = new Dat
     keep(w.revolve(name, from, dir, profile));
   });
 
-  const say = { class: (n) => `${n} ${n === 1 ? "flens" : "flenser"} har rørets diameter, fordi trykklassen ikke er kjent.`, face: (n) => `${n} ${n === 1 ? "flens" : "flenser"} har rørets diameter, fordi det er ukjent hvilken vei skiven står.`, size: (n) => `${n} ${n === 1 ? "del" : "deler"} mangler rørstørrelse og er ikke med.`, corner: (n) => `${n} bend eller T-stykker mangler standardmål. Rørene møtes i hjørnet.`, overlap: (n) => `${n} ${n === 1 ? "del" : "deler"} har for lite plass og overlapper naboen.` };
+  const say = { spindle: (n) => `${n} ${n === 1 ? "ventil" : "ventiler"} har høyde, men mangler gyldig retning. Spindelen er ikke tegnet.`, class: (n) => `${n} ${n === 1 ? "flens" : "flenser"} har rørets diameter, fordi trykklassen ikke er kjent.`, face: (n) => `${n} ${n === 1 ? "flens" : "flenser"} har rørets diameter, fordi det er ukjent hvilken vei skiven står.`, size: (n) => `${n} ${n === 1 ? "del" : "deler"} mangler rørstørrelse og er ikke med.`, corner: (n) => `${n} bend eller T-stykker mangler standardmål. Rørene møtes i hjørnet.`, overlap: (n) => `${n} ${n === 1 ? "del" : "deler"} har for lite plass og overlapper naboen.` };
   const warnings = [...notes].map(([kind, ids]) => say[kind](new Set(ids).size));
   if (!solids.length) return { text: null, warnings };
   w.e(`SHAPE_DEFINITION_REPRESENTATION(${shape},${w.e(`ADVANCED_BREP_SHAPE_REPRESENTATION('',(${solids.join(",")}),${context})`)})`);

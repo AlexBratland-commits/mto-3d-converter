@@ -265,3 +265,26 @@ summary { cursor: pointer; font-weight: 500; font-size: 0.9rem; }
   .toolbar .spacer { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }
+
+/* ── [FASE 6-FIKS] Kontroll mot tegningen og ventilmål ─────────── */
+.check-panel, .valve-panel { margin: 1rem 0; }
+.check-panel h2 { margin-bottom: 0.75rem; }
+.check-grid { display: grid; gap: 1rem; }
+.check-grid ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; align-content: start; max-height: 32rem; overflow: auto; }
+.check-grid li { display: grid; gap: 0.4rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.check-grid li.is-picked { border-color: var(--amber); }
+.check-grid li strong { font-weight: 500; }
+.check-grid p, .valve-panel p, .check-drawing span { color: var(--text-dim); font-size: 0.875rem; }
+.check-form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.check-form input { width: 11rem; }
+.check-form .review { flex-basis: 100%; }
+.check-drawing { display: grid; gap: 0.6rem; align-content: start; min-width: 0; }
+.check-frame { overflow: hidden; border-radius: var(--radius); background: #fff; }
+.check-sheet { position: relative; transform-origin: 0 0; transition: transform 0.25s ease-out; }
+.check-sheet img { display: block; width: 100%; }
+.check-sheet i { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 3px solid #d9480f; border-radius: 50%; }
+.valve-panel p { margin: 0.6rem 0; max-width: 70ch; }
+.valve-panel fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; align-items: end; margin: 0.75rem 0 0; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.valve-panel legend { padding: 0 0.4rem; font-weight: 500; }
+@media (min-width: 1000px) { .check-grid.has-drawing { grid-template-columns: minmax(18rem, 2fr) 5fr; } }
+@media (prefers-reduced-motion: reduce) { .check-sheet { transition: none; } }

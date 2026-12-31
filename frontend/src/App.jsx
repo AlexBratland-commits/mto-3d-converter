@@ -12,6 +12,8 @@ import LOMTabellUploader from "./components/LOMTabellUploader";
 import EditableTable from "./components/EditableTable";
 import UnitsPanel from "./components/UnitsPanel";
 import ProcessPanel from "./components/ProcessPanel";
+import CheckPanel from "./components/CheckPanel";
+import ValvePanel from "./components/ValvePanel";
 import DiagnosticsPanel from "./components/DiagnosticsPanel";
 import ProjectManager from "./components/ProjectManager";
 import { toView } from "./services/cadSegments";
@@ -285,6 +287,8 @@ export default function App() {
         {view === "model" && (components ? (
           <>
             <DiagnosticsPanel diagnostics={diagnostics} />
+            {/* [FASE 6-FIKS] */}
+            <CheckPanel key={`${diagnostics.pageKey}${diagnostics.builtAt}`} components={components} onChange={editComponents} getSource={() => sources.current.get(diagnostics.pageKey)} places={diagnostics.places} onPlaces={(places) => setDiagnostics((d) => ({ ...d, places }))} apiKey={apiKey} model={settings.model} />
             <div className="insulation-bar">
               {insulation.thicknesses.length > 0 ? (
                 <>
@@ -306,6 +310,7 @@ export default function App() {
                 onExportJSON={() => saveFile(JSON.stringify(components, null, 2), "MTO_Export.json", "application/json")}
                 onExportCSV={() => saveFile(csv(components.map(({ centre: _c, branch_points: _b, ...c }) => c)), "MTO_Export.csv", "text/csv")} onExportSTEP={exportStep} onExportZIP={exportZip} />
             </div>
+            <ValvePanel components={components} onChange={setComponents} />
             <EditableTable data={components} onDataChange={editComponents} />
           </>
         ) : noModel)}

@@ -1,6 +1,7 @@
 import { ocrKey } from "../services/ocrCheck";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { getPipeDimensions } from "../services/parseUtils";
+import { reviewReasons as reasons } from "../services/marks"; // [FASE 6-FIKS]
 
 // Hjelpefunksjon for å finne retning på ny rad
 const DIRECTION_VECTORS = {
@@ -196,11 +197,6 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
     if (c.coord) return r[c.key] == null ? null : Math.round(Number(r[c.key]) * 10) / 10;
     return r[c.key];
   };
-  const reasons = (r) => [
-    ...(r._reviewReasons || []),
-    ...(r._needsLengthReview ? ["Lengde mangler eller er usannsynlig"] : []),
-    ...(r._suspiciousLength ? ["Rundt tall, kan være gjettet av modellen"] : []),
-  ];
   const parse = (c, value) => (!c.num ? value : value === "" ? null : Number(value));
 
   return (
@@ -238,6 +234,7 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
                     {editMode
                       ? <button type="button" className="btn btn-small btn-quiet-danger" onClick={() => deleteRow(i)} aria-label={`Slett rad ${i + 1}`}>Slett</button>
                       : why.length ? <span className="review" title={why.join("\n")}>{why[0]}{why.length > 1 && ` +${why.length - 1}`}</span>
+                        : r._approved ? <span className="tag tag-ok" title="Du har kontrollert raden mot tegningen">Godkjent av deg</span>
                         : r._weightCheck ? <span className="tag tag-ok" title="Lengden stemmer med oppgitt vekt, OD og godstykkelse">Kontrollert</span>
                           : r._cutOk ? <span className="tag tag-ok" title="Målet passer med kapplengden i materiallisten, når bend og T-stykker er trukket fra">Kontrollert</span>
                           : r._ocrKey && r._ocrKey === ocrKey(r) ? <span className="tag tag-ok" title="OCR og AI leste samme antall og størrelse, uavhengig av hverandre">Kontrollert</span>
