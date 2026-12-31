@@ -32,6 +32,8 @@ export function classifyPage({ items, annotations }) {
   if (findMtoHeader(items)) return "PIPING_ISO";
   const text = items.map((i) => i.str).join(" ").toUpperCase();
   if (/PROCESS\s*P\s*&?\s*I\s*D?\s*DIAGRAM|PIPING\s*(?:&|AND)\s*INSTRUMENT\w*\s*DIAGRAM/.test(text)) return "PID";
+  // [FASE 6-FIKS] Leverandørtegninger har bare «P&ID - NAVN» som tittel. En iso viser til P&ID-en med nummer.
+  if (items.some((i) => /^P&ID\s*[-–:]\s*[A-Z]{3,}(?:\s+[A-Z]+)*$/i.test(i.str.trim())) && !/ISOMETRIC/.test(text)) return "PID";
   if (/HEAT\s*TRAC\w*\s*ISOMETRIC/.test(text)) return "HEAT_TRACE_ISO";
   if (/\bTEST\s+(?:ISO|LEGEND)\b/.test(text)) return "TEST_ISO";
   if (annotations.some((lines) => MARKUP_RE.test(lines[0]))) return "PIPING_ISO";
@@ -242,7 +244,12 @@ export function parseTitleBlock({ items }) {
     return parts.length === count ? parts.map((s) => (/^[+-]?\d+(?:[.,]\d+)?$/.test(s) ? num(s) : null)) : Array(count).fill(null);
   };
 
-  const lineNo = value(/^Line N(?:umber|o\.?):?$/i, 20);
+  // [FASE 6-FIKS] Linjenummeret står under etiketten eller rett til høyre for den. «REV.» under er en ny etikett.
+  const lineLabel = label(/^Line N(?:umber|o\.?):?$/i);
+  const under = below(lineLabel, 20)[0]?.str ?? null;
+  const beside = lineLabel && flat.filter((i) => Math.abs(i.y - lineLabel.y) <= 4 && i.x >= lineLabel.x + lineLabel.w - 2).sort((a, b) => a.x - b.x)[0]?.str;
+  const isBeside = !/\d/.test(under || "") && /\d.*-|-.*\d/.test(beside || "");
+  const lineNo = isBeside ? beside : /\d/.test(under || "") ? under : null;
   if (!lineNo) return null;
   const [testP, desP, operP] = numbers(value(/^Test$/i), 3);
   // Tredje tall i «Min / Max / Des / Oper» er tvetydig: det kan leses som designtemperatur
@@ -258,7 +265,8 @@ export function parseTitleBlock({ items }) {
     document_no: value(/^Document Number:?$/i, 20),
     revision: value(/^Revision$/i, 16),
     pid: value(/^P&ID$/i),
-    piping_class: lineNo.includes("-") ? lineNo.split("-").pop() : null,
+    // I dette tittelfeltet er siste ledd isolasjonsklassen, ikke rørklassen.
+    piping_class: !isBeside && lineNo.includes("-") ? lineNo.split("-").pop() : null,
     material: value(/^Material$/i),
     test_pressure_barg: testP, design_pressure_barg: desP, operating_pressure_barg: operP,
     min_temp_c: minT, max_temp_c: maxT, operating_temp_c: operT, temperature_raw: tempRaw,

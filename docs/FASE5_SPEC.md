@@ -231,3 +231,8 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
   ELBOW/TEE/OLET med CENTRE-POINT, BRANCH1-POINT og SKEY.
 - Bend og T-stykker som er punkter i modellen, får standardmål, og naborørene kortes like mye. Finnes ikke målet, advares det.
 - PASS: filen kan leses tilbake av appens egen ISOGEN-leser med samme ender, bendvinkler og størrelser, og alt henger sammen.
+
+## 6c Sidetype og linjenummer
+- Tittelen «P&ID - NAVN» gir sidetype P&ID når arket ikke er en isometri. Henvisninger til en P&ID gjør det ikke.
+- Linjenummer leses under etiketten, ellers rett til høyre. Tekst uten tall er aldri et linjenummer. Rørklasse settes ikke fra det siste feltet da.
+- PASS: P&ID-ark er ikke huket av for AI, enhetene får linjenummer, tidligere tegninger leses likt.
