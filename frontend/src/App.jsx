@@ -20,11 +20,13 @@ import { toView } from "./services/cadSegments";
 import { withPcfData } from "./services/pcfData";
 import PCFEksport from "./components/PCFEksport";
 import DiffComparison from "./components/DiffComparison";
+import ErrorBoundary from "./components/ErrorBoundary";
+import { loadViewer, loadZip, preload } from "./services/lateFiles";
 import ResultsPanel from "./components/ResultsPanel";
 import { IconDiff, IconDrawing, IconKey, IconMTO, IconModel, IconPCF, IconUnits } from "./components/Icons";
 
-// 3D-biblioteket er over halve appen. Det hentes først når det trengs.
-const Viewer3D = lazy(() => import("./components/Viewer3D"));
+// 3D-biblioteket er over halve appen. Det hentes i bakgrunnen etter at siden er vist. [FASE 6-FIKS] 6p
+const Viewer3D = lazy(loadViewer);
 
 const EMPTY_DIAGNOSTICS = { lomIssues: [], extraIssues: [], topologyWarnings: [], ruleWarnings: [], continuityIssues: [], reconciliationStatus: "unknown" };
 const readSetting = (key, fallback) => localStorage.getItem(`mto3d_${key}`) ?? fallback;
@@ -84,6 +86,8 @@ export default function App() {
     setToasts((t) => [...t.slice(-2), { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === "ok" ? 4500 : 9000);
   }, []);
+
+  useEffect(() => { preload(); }, []); // [FASE 6-FIKS] 6p
 
   /* ── Lagring ───────────────────────────────────────────────────── */
   const persist = useCallback((field, value) => {
@@ -196,7 +200,8 @@ export default function App() {
     if (warnings.length) notify(`STEP-filen er laget. ${warnings.slice(0, 3).join(" ")}${warnings.length > 3 ? ` Og ${warnings.length - 3} til.` : ""}`, "warn");
   };
   const exportZip = async () => {
-    const { default: JSZip } = await import("jszip");
+    const JSZip = await loadZip().then((m) => m.default, () => null);
+    if (!JSZip) { notify("Zip-filen kunne ikke lages. Lagre prosjektet og last siden på nytt.", "bad"); return; }
     const zip = new JSZip();
     zip.file("MTO_Export.json", JSON.stringify(components, null, 2));
     zip.file("MTO_Export.csv", csv(components.map(({ centre: _c, branch_points: _b, ...c }) => c)));
@@ -298,9 +303,11 @@ export default function App() {
               ) : <span>Ingen isolasjonstykkelse funnet på tegningen.</span>}
             </div>
             <div className="viewer">
+              <ErrorBoundary key={viewerKey} message="3D-visningen kunne ikke åpnes. Appen er trolig oppdatert mens siden var åpen. Tabellen og nedlastingene virker fortsatt. Er prosjektet lagret, finner du modellen igjen når siden er lastet på nytt.">
               <Suspense fallback={<div className="progress" role="status"><span className="progress-bar" />Henter 3D-visningen</div>}>
                 <Viewer3D key={viewerKey} components={viewComponents} asmeOn={asmeOn} onToggleAsme={() => setAsmeOn((p) => !p)} />
               </Suspense>
+              </ErrorBoundary>
             </div>
             <div className="results">
               <ResultsPanel components={components} lomItems={scoredLom} continuityIssues={diagnostics.continuityIssues} topologyWarnings={diagnostics.topologyWarnings}

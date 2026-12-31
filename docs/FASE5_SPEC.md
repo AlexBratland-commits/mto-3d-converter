@@ -344,3 +344,9 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - Begge deler sendes også med når AI ser på nytt. Kapplengder endrer fortsatt aldri et mål.
 - Et rundt tall AI har skrevet av fra tegningen, og som står på et strekk der kapplengden passer, skal ikke meldes som mulig gjettet.
 - PASS: måleprøven med én AI-feil om gangen gir færre stille feil, riktige ruter får ingen nye meldinger, og kundetegningene er uendret.
+
+## 6p Appen tåler at den oppdateres mens den er åpen
+- 3D-visningen og zip-pakken hentes i bakgrunnen når siden er åpnet, så en ny utlegging ikke fjerner filer som trengs senere.
+- Kan 3D-visningen likevel ikke åpnes, vises en forklaring med knapp for å laste siden på nytt. Tabell, meldinger og nedlasting virker fortsatt.
+- En uventet feil ellers i appen gir samme type forklaring, aldri tom skjerm.
+- PASS: i produksjonsbygget, der 3D-filen gir 404, vises forklaringen, tabellen står og prosjektet er lagret. Forsvinner filen etter at siden er åpnet, virker 3D-visningen som før.
