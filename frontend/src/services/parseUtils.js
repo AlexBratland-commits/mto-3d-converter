@@ -236,7 +236,9 @@ export function getPipeLengthAnomalies(item) {
   if (item?.length_mm === null || item?.length_mm === undefined || item?.length_mm === '' || Number.isNaN(verdi)) return null;
 
   if (verdi > 25000) return { reason: '>25 m – usannsynlig, mulig feillesing' };
-  if (!Number.isInteger(verdi)) return { reason: 'desimal på mm-lengde – mistenkelig' };
+  // [FASE 10-FIKS] 10b: to like lesninger, eller OCR, har bekreftet desimalene.
+  const bekreftet = verdi >= 50 && (item._ocrKey || (item._doubleRead && !(item._reviewReasons || []).some((r) => /uenige om lengde/.test(r))));
+  if (!Number.isInteger(verdi) && !bekreftet) return { reason: 'desimal på mm-lengde – mistenkelig' };
   if (verdi > 0 && verdi < 50) return { reason: '<50 mm – mulig antall lest som lengde' };
   return null;
 }

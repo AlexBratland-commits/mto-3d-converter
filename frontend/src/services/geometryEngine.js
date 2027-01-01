@@ -600,7 +600,8 @@ export function sanitizeRouteGeometry(routeItems, lomItems = null, { link = true
 export function readDimension(text) {
   const parts = String(text ?? '').replace(/[\s\u00a0]|mm/gi, '').split('+');
   // «1,200» og «1.200» er 1200. Ett mål på en tegning i mm har ikke tre desimaler.
-  const values = parts.map((p) => (/^\d+(?:[.,]\d{1,2})?$/.test(p) ? Number(p.replace(',', '.')) : /^\d{1,3}(?:[.,]\d{3})+$/.test(p) ? Number(p.replace(/[.,]/g, '')) : NaN));
+  // [FASE 10-FIKS] 10b: med fire sifre foran kan skilletegnet ikke være tusenskille, så «1234.567» er et desimaltall.
+  const values = parts.map((p) => (/^(?:\d+(?:[.,]\d{1,2})?|\d{4,}[.,]\d{3})$/.test(p) ? Number(p.replace(',', '.')) : /^\d{1,3}(?:[.,]\d{3})+$/.test(p) ? Number(p.replace(/[.,]/g, '')) : NaN));
   return values.every(Number.isFinite) ? { mm: values.reduce((n, v) => n + v, 0), sum: values.length > 1 } : null;
 }
 

@@ -29,7 +29,9 @@ export async function readDrawingFile(file, onPage) {
   if (pdf.numPages > MAX_PAGES) { const pages = pdf.numPages; await pdf.destroy?.(); throw new Error(`${file.name} har ${pages} sider. Grensen er ${MAX_PAGES}. Del filen først.`); }
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
-    const result = readPageDeterministic(await readPageContent(page, pdfjsLib.Util));
+    const content = await readPageContent(page, pdfjsLib.Util), result = readPageDeterministic(content);
+    // [FASE 10-FIKS] 10c: ett ark uten tekst er et skannet bilde, og behandles som det.
+    if (pdf.numPages === 1 && !content.items.length && result.kind === "UNKNOWN") result.kind = "PIPING_ISO";
     onPage({
       key: `${file.name}#${n}`, fileName: file.name, pageNum: n, isImage: false,
       label: pdf.numPages > 1 ? `${file.name.replace(/\.pdf$/i, "")}, side ${n}` : file.name.replace(/\.pdf$/i, ""), ...result,

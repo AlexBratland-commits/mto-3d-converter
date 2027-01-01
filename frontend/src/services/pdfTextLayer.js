@@ -37,6 +37,9 @@ export function classifyPage({ items, annotations }) {
   if (/HEAT\s*TRAC\w*\s*ISOMETRIC/.test(text)) return "HEAT_TRACE_ISO";
   if (/\bTEST\s+(?:ISO|LEGEND)\b/.test(text)) return "TEST_ISO";
   if (annotations.some((lines) => MARKUP_RE.test(lines[0]))) return "PIPING_ISO";
+  // [FASE 10-FIKS] 10c: tittelen sammen med en liste eller koordinater.
+  const has = (re) => items.some((i) => i.angle === 0 && re.test(i.str));
+  if (/\bISOMETRIC\b/.test(text) && ((has(/^(?:COMPONENT\s+)?DESCRIPTION$/i) && has(/^(?:QTY\.?|QUANTITY)$/i)) || extractCoordinates({ items }).length)) return "PIPING_ISO";
   return "UNKNOWN";
 }
 
@@ -307,11 +310,12 @@ export function extractDimensions({ items, width }) {
   const drawing = items.filter((i) => i.x < limit), slanted = mergeRotatedText(drawing).filter((s) => /^\d{2,5}$/.test(s));
   // [FASE 8-FIKS] 8b: uten kjent liste må tegningen selv vise at målene er tekst.
   if (!header && slanted.length < 3) return [];
+  const decimals = mergeRotatedText(drawing).filter((s) => /^(?:\d{2,5}[.,]\d{1,2}|\d{4,5}[.,]\d{3})$/.test(s)).map((s) => Number(s.replace(",", "."))); // [FASE 10-FIKS] 10b
   const candidates = [
     ...slanted,
     ...drawing.filter((i) => i.angle === 0 && /^\d{3,5}(?:\s*MM)?$/i.test(i.str)).map((i) => i.str),
   ];
-  return [...new Set(candidates.map((s) => parseInt(s, 10)))].filter((n) => n >= 10).sort((a, b) => a - b);
+  return [...new Set([...candidates.map((s) => parseInt(s, 10)), ...decimals])].filter((n) => n >= 10).sort((a, b) => a - b);
 }
 
 export function extractCoordinates({ items }) {

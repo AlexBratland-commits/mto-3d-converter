@@ -504,3 +504,26 @@ Eieren av appen har valgt GPT Terra. Gemini 2.5 Flash Image fases ut.
 - Nettlesere og prosjekter som har den gamle standarden lagret, går over til Terra. Andre valg røres ikke.
 - OpenAI-modeller fra GPT-5 og nyere får ikke `temperature`, fordi de ikke støtter den sammen med tenketid. Bildene sendes med `detail: auto`, så utsnittene ikke krympes. Andre modeller får det samme som før.
 - PASS: test av alle punktene, og i nettleseren sendes kallet til Terra også når den gamle standarden er lagret. Lesekvaliteten er IKKE målt her, det krever ekte AI-kall.
+
+
+# Fase 10: funn fra de oppdiktede prøvetegningene
+
+## 10a Mål som allerede har en del med
+- Et mål på et rør kan gå til midten av en ventil eller overgang, eller til ytterkanten av flensen eller pluggen i enden. Har delen også eget mål, blir den lagt til to ganger.
+- Koden prøver bare disse tolkningene: delen ligger utenom målet (som før), målet går til midten av delene mellom to rør, målet tar med hver sin flens, eller målet går helt til den frie enden.
+- Røret kortes bare når to uavhengige kilder er enige: kapplengdene i materiallisten passer, og alle koordinatpunktene som påvirkes stemmer (5 mm). Uten endringen må minst ett av dem være feil. Er flere tolkninger mulige, endres ingenting, og varslene er som før.
+- En overgang uten lest mål kan brukes med standardlengden når samme bevis finnes.
+- En sveiseåpning (5 mm eller mindre) som er talt med to ganger, tas ut av rørene på hver side bare når koordinatene da stemmer nøyaktig, og verken modellen eller listen har flenser eller pakninger som kan forklare avviket.
+- Tallet som er lest beholdes i `dimension_text`. Raden merkes ikke, men «Om målene i modellen» sier hva som er gjort.
+- buildRouteFromGraph og placere-funksjonene røres ikke.
+
+## 10b Mål med desimaler
+- «1234.567» er et desimaltall når det står fire sifre eller mer foran skilletegnet. «1.234» er fortsatt 1234.
+- Skrå måltall med desimaler i PDF-teksten tas med i listen over måltall, og en lengde avrundet til hel mm regnes som samme mål.
+- En lengde i materiallisten på minst 50 mm med desimaler er ikke mistenkelig når to AI-lesninger ga samme tall, eller OCR har bekreftet det. Ellers flagges den som før.
+
+## 10c Kjenner igjen flere isometrier
+- Står det ISOMETRIC på siden sammen med en materialliste (beskrivelse og antall) eller koordinater, er den en rørisometri. P&ID, varmekabel og test går foran.
+- En PDF med én side uten tekst behandles som et bilde. PDF-er med flere sider uten tekst er fortsatt ukjente, så ingen sider leses med AI uten at brukeren velger dem.
+
+PASS: tester for hvert punkt, også at ingenting endres når bevisene mangler eller er tvetydige. De åtte prøvetegningene gir fasitens endepunkter med riktig avlesning (nr. 8 skal varsle). Feilprøven blir ikke dårligere, og kundetegningene gir samme modell som før.

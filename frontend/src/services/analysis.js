@@ -1,5 +1,6 @@
 import { partFromWords } from "./dictionary.js";
 import { compareParts, modelledItems, recheck } from "./modelCheck.js";
+import { doubleMeasureInfo, withoutDoubleMeasures } from "./doubleMeasure.js"; // [FASE 10-FIKS]
 import { closeRoute, withFlangeFromEnds, withInchSizes } from "./closure.js";
 import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
@@ -70,7 +71,8 @@ export function checkAgainstDimensions(items, dimensions = []) {
   const smallest = 10; // [FASE 8-FIKS] 8b: listen har ikke mål under 10 mm
   const checked = items.map((c) => {
     const len = Number(c.length_mm);
-    if (len > 0 && known.has(len)) return { ...c, _onDrawing: true };
+    // [FASE 10-FIKS] 10b: et mål med desimaler er det samme når AI har rundet det til hel mm.
+    if (len > 0 && (known.has(len) || dimensions.some((d) => !Number.isInteger(d) && Math.abs(d - len) < 1))) return { ...c, _onDrawing: true };
     if (normalizeComponentName(c.component) !== "Pipe" || !(len >= smallest)) return c;
     unmatched++;
     return { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `${len} mm finnes ikke som måltall på tegningen`], confidence: Math.min(c.confidence || 1, 0.3) };
@@ -157,7 +159,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const dims = checkAgainstDimensions(observed.map(unwritten), facts.dimensions);
     const ordered = withListedFlanges(nippoFromBranch(dropFlangeBeforePlug(moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom), lom), lom), lom); // [FASE 6-FIKS]
     const sized = (list) => withFlangeLengths(list, lom, placeRoute);
-    const base = addGaskets(withFlangeFromEnds(sized(closeRoute(sized(ordered), answer.json?.endpoints, lom)), answer.json?.endpoints), answer.json?.endpoints, lom);
+    const base = addGaskets(withFlangeFromEnds(sized(closeRoute(withoutDoubleMeasures(sized(ordered), answer.json?.endpoints, lom), answer.json?.endpoints, lom)), answer.json?.endpoints), answer.json?.endpoints, lom);
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg || (c._lengthSource === "coordinates" && ["Flange", "Spectacle Blind"].includes(c.component)));
@@ -249,7 +251,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const endpoints = run.json?.endpoints || [];
   const { components, notes, info } = routeNotes(split.components, endpoints, lom);
   diagnostics.drawingNotes = notes;
-  diagnostics.info = info;
+  diagnostics.info = [...info, ...doubleMeasureInfo(components)]; // [FASE 10-FIKS] 10a
   diagnostics.endpoints = endpoints; // kontrollen gjøres på nytt når en lengde rettes i tabellen
   const dropped = run !== first && !lom.length ? droppedParts(first.base, run.base) : []; // [FASE 8-FIKS] 8c
   if (dropped.length) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `Den nye gjennomgangen tok bort ${dropped.join(", ")}. Kontroller at det ikke står på tegningen.`];
