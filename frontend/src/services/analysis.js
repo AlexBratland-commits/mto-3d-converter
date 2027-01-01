@@ -1,5 +1,6 @@
 import { partFromWords } from "./dictionary.js";
 import { compareParts, modelledItems, recheck } from "./modelCheck.js";
+import { keepProvenPlugs, listLengthInfo, withListLengths } from "./listLengths.js"; // [FASE 10-FIKS] 10d
 import { doubleMeasureInfo, withoutDoubleMeasures } from "./doubleMeasure.js"; // [FASE 10-FIKS]
 import { closeRoute, withFlangeFromEnds, withInchSizes } from "./closure.js";
 import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
@@ -159,7 +160,10 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const dims = checkAgainstDimensions(observed.map(unwritten), facts.dimensions);
     const ordered = withListedFlanges(nippoFromBranch(dropFlangeBeforePlug(moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom), lom), lom), lom); // [FASE 6-FIKS]
     const sized = (list) => withFlangeLengths(list, lom, placeRoute);
-    const base = addGaskets(withFlangeFromEnds(sized(closeRoute(withoutDoubleMeasures(sized(ordered), answer.json?.endpoints, lom), answer.json?.endpoints, lom)), answer.json?.endpoints), answer.json?.endpoints, lom);
+    // [FASE 10-FIKS] 10a, 10d: lengdene fra listen, og mål som allerede har dem med.
+    const fitted = (plugs) => withoutDoubleMeasures(sized(withListLengths(ordered, lom, { plugs })), answer.json?.endpoints, lom);
+    const measures = keepProvenPlugs(fitted(true), fitted(false));
+    const base = addGaskets(withFlangeFromEnds(sized(closeRoute(measures, answer.json?.endpoints, lom)), answer.json?.endpoints), answer.json?.endpoints, lom);
     const result = mergeSafely(lom, base, origin);
     const ends = checkEndpoints(result.components, answer.json?.endpoints);
     const guessed = result.components.filter((c) => c._estimatedLength || c._needsLengthReview || c._missingLeg || (c._lengthSource === "coordinates" && ["Flange", "Spectacle Blind"].includes(c.component)));
@@ -251,7 +255,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const endpoints = run.json?.endpoints || [];
   const { components, notes, info } = routeNotes(split.components, endpoints, lom);
   diagnostics.drawingNotes = notes;
-  diagnostics.info = [...info, ...doubleMeasureInfo(components)]; // [FASE 10-FIKS] 10a
+  diagnostics.info = [...info, ...listLengthInfo(components), ...doubleMeasureInfo(components)]; // [FASE 10-FIKS] 10a
   diagnostics.endpoints = endpoints; // kontrollen gjøres på nytt når en lengde rettes i tabellen
   const dropped = run !== first && !lom.length ? droppedParts(first.base, run.base) : []; // [FASE 8-FIKS] 8c
   if (dropped.length) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `Den nye gjennomgangen tok bort ${dropped.join(", ")}. Kontroller at det ikke står på tegningen.`];

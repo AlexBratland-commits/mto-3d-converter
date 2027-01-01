@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { analyzeRoute, checkAgainstDimensions } from "../src/services/analysis.js";
 import { readDimension, validateDimensionText } from "../src/services/geometryEngine.js";
 import { getPipeLengthAnomalies } from "../src/services/parseUtils.js";
+import { withListLengths } from "../src/services/listLengths.js";
 import { classifyPage, extractDimensions } from "../src/services/pdfTextLayer.js";
 
 /* [FASE 10-FIKS] Oppdiktede mål. */
@@ -91,6 +92,39 @@ test("Fase 10b: desimaler i materiallisten er mistenkelige til de er bekreftet",
   assert.equal(getPipeLengthAnomalies({ ...r, _ocrKey: "x" }), null);
   assert.ok(getPipeLengthAnomalies({ ...r, _doubleRead: true, _reviewReasons: ["De to lesningene er uenige om lengde: 1132.567 og 1132"] }));
   assert.ok(getPipeLengthAnomalies({ ...r, length_mm: 1.5, _doubleRead: true }));
+});
+
+const bare = (parts) => parts.map((c) => (["Flange", "Valve", "Reducer", "Cap"].includes(c.component) ? { ...c, length_mm: null, dimension_text: null } : c));
+test("Fase 10d: flenslengden fra listen brukes uten varsel når målet ikke er lest", async () => {
+  const list = [row("Pipe", "DN100", 1452), row("Pipe", "DN100", 1242), row("90 Deg Elbow", "DN100"), row("Flange", "DN100", 24), row("Flange", "DN100", 24)];
+  const out = await run(bare(flanged()), [at("1", 0, 0, 0), at("5", 1630, 1420, 0)], list);
+  assert.deepEqual([len(out, "1"), len(out, "5"), end(out, "5")], [24, 24, [1630, 1420, 0]]);
+  assert.ok(!out.components.some((c) => c._reviewReasons?.length));
+  assert.ok(out.diagnostics.info.some((x) => /2 deler har lengde fra materiallisten/.test(x)));
+});
+
+test("Fase 10d: ventil og plugg med lengde fra listen", async () => {
+  const valve = bare(chain([["Pipe", "DN100", "E", 1000], ["Flange", "DN100", "E"], ["Valve", "DN100", "E"], ["Flange", "DN100", "E"], ["Pipe", "DN100", "E", 1200], ["Bend", "DN100", "E-to-UP"], ["Pipe", "DN100", "UP", 900]]));
+  const list = [row("Pipe", "DN100", 874), row("Pipe", "DN100", 922), row("Pipe", "DN100", 746), row("90 Deg Elbow", "DN100"), row("Flange", "DN100", 24), row("Flange", "DN100", 24), row("Gate Valve", "DN100", 200)];
+  const out = await run(valve, [at("1", 0, 0, 0), at("7", 2200, 0, 900)], list), v = out.components.find((c) => c.component === "Valve");
+  assert.deepEqual([v.length_mm, v._lengthSource, v.start_x, v.end_x, end(out, "7")], [200, "MTO", 900, 1100, [2200, 0, 900]]);
+  const cap = () => bare(chain([["Pipe", "DN100", "E", 1000], ["Cap", "DN100", "E"]]));
+  const proven = await run(cap(), [at("1", 0, 0, 0), at("2", 1000, 0, 0)], [row("Pipe", "DN100", 970), row("Cap", "DN100", 30)]);
+  assert.deepEqual([len(proven, "1"), len(proven, "2"), end(proven, "2")], [970, 30, [1000, 0, 0]]);
+  const unproven = await run(cap(), [], [row("Pipe", "DN100", 970), row("Cap", "DN100", 30)]);
+  assert.deepEqual([len(unproven, "1"), len(unproven, "2")], [1000, null]);
+});
+
+test("Fase 10d: usikker eller ulik lengde i listen brukes ikke, og uenighet flagges", () => {
+  const flange = { id: "1", component: "Flange", size_dn_nps: "DN100", length_mm: 20, _lengthSource: "ASME_estimate" }, used = (rows) => withListLengths([flange], rows)[0]._flange_mm;
+  assert.equal(used([row("Flange", "DN100", 24)]), 24);
+  assert.equal(used([row("Flange", "DN100", 24), row("Flange", "DN100", 30)]), undefined);
+  assert.equal(used([row("Flange", "DN100", 24), row("Flange", "DN100")]), undefined);
+  assert.equal(used([row("Flange", "DN100", 48, 2)]), undefined);
+  assert.equal(used([{ ...row("Flange", "DN100", 48, 2), piece_mm: 24 }]), 24);
+  assert.equal(used([row("Flange", "DN80", 24)]), undefined);
+  const [c] = withListLengths([{ ...flange, _lengthSource: "AI_vision", length_mm: 34 }], [row("Flange", "DN100", 24)]);
+  assert.ok(c.length_mm === 34 && /34 mm, men materiallisten har 24 mm/.test(c._reviewReasons[0]));
 });
 
 const t = (str, x = 10, y = 10, angle = 0) => ({ str, x, y, width: str.length * 5, height: 8, angle });

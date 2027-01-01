@@ -13,7 +13,7 @@ export const TOLERANCE_MM = 30; // pakninger og avrunding
 const SMALL_MM = 8; // [FASE 8-FIKS] 8b: herfra og opp til toleransen er det et åpent punkt
 const dirOf = (c) => String(c.direction || "").trim().toUpperCase();
 const isMark = (c) => ["Support", "DeckPenetration"].includes(c?.component); // [FASE 6-FIKS] gjennomføringer måles som støtter
-export const isRead = (c) => ["AI_vision", "coordinates"].includes(c._lengthSource) && Number(c.length_mm) > 0;
+export const isRead = (c) => ["AI_vision", "coordinates", "MTO"].includes(c._lengthSource) && Number(c.length_mm) > 0;
 const flag = (c, reason) => (c._reviewReasons?.includes(reason) ? c : { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
 
 /** Fall «1:100» som høydeendring per mm. Bare vannrette deler har fall. */

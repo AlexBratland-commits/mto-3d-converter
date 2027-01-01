@@ -75,6 +75,8 @@ function normalizeRow(r) {
   });
   // [FASE 6-FIKS] 6x: AI skriver av tallet som står. Med flere rør på raden vet ingen om det er total eller per stykk.
   const several = normalizeComponentName(String(row.component || "")) === "Pipe" && row.quantity > 1 && row.length_mm > 0;
+  // [FASE 10-FIKS] 10d: det samme gjelder andre deler, men der er lengden bare et tillegg, så raden merkes ikke.
+  if (!several && normalizeComponentName(String(row.component || "")) !== "Pipe" && row.quantity > 1 && row.length_mm > 0) row.length_ambiguous = true;
   return checkPipeLength(several ? { ...row, length_ambiguous: true } : row);
 }
 

@@ -223,5 +223,5 @@ export function withFlangeLengths(items, rows, place) {
   });
   // Ytterst på en annen flens sitter det gjerne en blindflens, og den har en annen lengde.
   const { parentOf, childrenOf } = family(items);
-  return items.map((c) => (own.has(String(c.id)) && (childrenOf(c).length || parentOf(c)?.component !== "Flange") ? { ...c, _flange_mm: own.get(String(c.id)), ...(split.has(String(c.id)) ? { _reducerSplit_mm: split.get(String(c.id)) } : {}) } : c)); // [FASE 6-FIKS] 6t: delingen meldes
+  return items.map((c) => (own.has(String(c.id)) && !c._listLength_mm && (childrenOf(c).length || parentOf(c)?.component !== "Flange") ? { ...c, _flange_mm: own.get(String(c.id)), ...(split.has(String(c.id)) ? { _reducerSplit_mm: split.get(String(c.id)) } : {}) } : c)); // [FASE 6-FIKS] 6t: delingen meldes
 }

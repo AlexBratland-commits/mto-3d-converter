@@ -141,7 +141,8 @@ REGLER:
 - "tag": ventil-, instrument- eller støttenummer når det står i raden, også når det står i kodekolonnen (EMC / IDENT) på en støtterad, f.eks. PS-X1-0001/A. Varekoder som PIP000011 eller PC-SHW4300 er ALDRI tag. Ellers null.
 - "temperature_raw": temperaturfeltet ordrett med etikett.
 - Isolasjonsfelt som "7F/35mm" betyr klasse 7F og tykkelse 35.
-- "length_mm" gjelder KUN PIPE. "1480MM" → 1480, "3.0M" → 3000. Multipliser ALDRI med antall. Er du usikker på om tallet er total eller per stykk, sett i tillegg "length_ambiguous": true.
+- "length_mm" for andre deler enn PIPE: bare når listen har en egen lengdekolonne med et tall på raden, f.eks. FLANGE med 24 i kolonnen LENGTH. Står det ikke noe eller en strek der: null. Mål i beskrivelsen, som M20x90, er ALDRI "length_mm".
+- "length_mm" for PIPE: "1480MM" → 1480, "3.0M" → 3000. Multipliser ALDRI med antall. Er du usikker på om tallet er total eller per stykk, sett i tillegg "length_ambiguous": true.
 - Står det et helt tall på 50 eller mer i antallskolonnen (QTY) for PIPE, er det lengden i mm for hele raden: sett tallet i "length_mm" og "quantity": 1.
 - Et rør med desimaltall i antallskolonnen (f.eks. 3.0) kan være meter. Sett da "length_mm": null, behold tallet i "quantity" og sett "length_ambiguous": true.
 - Håndskrift: 0 ligner ofte på 3 og 8, 1 på 7. Kontroller størrelsen mot reelle rørdimensjoner.

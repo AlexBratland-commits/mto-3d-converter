@@ -527,3 +527,11 @@ Eieren av appen har valgt GPT Terra. Gemini 2.5 Flash Image fases ut.
 - En PDF med én side uten tekst behandles som et bilde. PDF-er med flere sider uten tekst er fortsatt ukjente, så ingen sider leses med AI uten at brukeren velger dem.
 
 PASS: tester for hvert punkt, også at ingenting endres når bevisene mangler eller er tvetydige. De åtte prøvetegningene gir fasitens endepunkter med riktig avlesning (nr. 8 skal varsle). Feilprøven blir ikke dårligere, og kundetegningene gir samme modell som før.
+
+## 10d Lengder i materiallisten for andre deler enn rør
+- AI skriver av lengden også for flenser, ventiler, overganger og plugger når listen har en egen lengdekolonne. Mål i beskrivelsen (som boltemål) er ikke lengder. Står det flere like deler på raden, vet vi ikke om tallet er per stykk, og det brukes ikke.
+- Er målet på delen ikke lest på tegningen, brukes lengden i listen (`_lengthSource: "MTO"`), når alle radene av samme type og størrelse oppgir samme lengde. Raden merkes ikke, men «Om målene i modellen» sier hvor tallet kommer fra.
+- En flens uten eget mål ligger fortsatt inne i målet til naboen. En ventil eller overgang legges utenom, og 10a avgjør om målet har den med.
+- En plugg får lengde bare når 10a viser at målet på røret har den med. Ellers er den et merke som før.
+- Er delen lest på tegningen med et annet mål enn i listen (over 1 mm), flagges den. Modellen bruker tegningen.
+- PASS: prøvetegningene 02, 03, 04 og 07 gir fasitens endepunkter uten merkede flenser og ventiler også når AI ikke leser målene på delene. Lister uten slike lengder gir samme modell som før.
