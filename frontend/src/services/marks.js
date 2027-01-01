@@ -7,6 +7,22 @@ const typeOf = (c) => normalizeComponentName(c?.component);
 const bare = (ref) => String(ref ?? "").replace("BRANCH:", "");
 const positive = (v) => { const n = Number(String(v ?? "").replace(/\s|mm$/gi, "").replace(",", ".")); return n > 0 ? n : null; }; // «1200 mm» er et tall
 
+/** [FASE 10-FIKS] 10f: følger et mål fra starten av et rør videre langs samme rette linje. Null når veien ikke er sikker. */
+export function carryAlong(components, pipe, mm) {
+  const isPipe = (c) => typeOf(c) === "Pipe", lengthOf = (c) => Number(c.length_mm) || 0, seen = new Set();
+  const through = (c) => isMark({ component: typeOf(c) }) || (["Tee", "Weldlet"].includes(typeOf(c)) && (!lengthOf(c) || c._lengthSource === "ASME_estimate"));
+  for (let at = pipe, rest = mm; at && !seen.has(at);) {
+    if (!(lengthOf(at) > 0) || at.skew || at._skew) return null;
+    if (rest <= lengthOf(at)) return { pipe: at, mm: rest };
+    seen.add(at); rest -= lengthOf(at);
+    const queue = [at], next = [];
+    for (let i = 0; i < queue.length && i <= components.length; i++) components.filter((c) => String(c.connects_from) === String(queue[i].id)).forEach((c) => { if (isPipe(c)) { if (c.direction === at.direction) next.push(c); } else if (through(c)) queue.push(c); });
+    if (next.length !== 1) return null;
+    [at] = next;
+  }
+  return null;
+}
+
 export const getMarksPrompt = (components, ids) => `Dette er en isometrisk rørtegning. Rørruten er allerede lest:
 ${JSON.stringify(components.map((c) => ({ id: c.id, connects_from: c.connects_from, component: c.component, size: c.size_dn_nps, direction: c.direction, length_mm: c.length_mm })))}
 
@@ -51,10 +67,13 @@ export function resolveMarks(components, marks, order = []) {
     const other = find(m.from);
     if (other && isMark({ component: typeOf(other) })) {
       const base = placed.get(String(other.id)), told = find(m.on_pipe);
-      // [FASE 6-FIKS] 6z: sier AI at merket står på et annet rør enn merket det er målt fra, er svaret motstridende.
-      if (base && told && pipes.includes(told) && told !== base.pipe) return;
-      const at = base ? base.mm + mm : null; // målekjeden fortsetter bort fra enden
-      if (base && other !== c && at < length(base.pipe)) placed.set(String(c.id), { pipe: base.pipe, side: base.side, mm: at });
+      if (!base || other === c) return;
+      const at = base.mm + mm; // målekjeden fortsetter bort fra enden
+      // [FASE 10-FIKS] 10f: fra starten av røret kan målet gå videre forbi et T-stykke.
+      const to = at < length(base.pipe) ? { pipe: base.pipe, mm: at } : base.side === "start" ? carryAlong(components, base.pipe, at) : null;
+      // [FASE 6-FIKS] 6z: sier AI at merket står på et annet rør enn der målet slutter, er svaret motstridende.
+      if (!to || !(to.mm < length(to.pipe)) || (told && pipes.includes(told) && told !== to.pipe)) return;
+      placed.set(String(c.id), { ...to, side: base.side });
       return;
     }
     const own = find(m.on_pipe), fits = (own && pipes.includes(own) ? [own] : pipes).filter((p) => length(p) > mm && sideOf(p, m.from));

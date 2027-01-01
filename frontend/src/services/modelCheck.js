@@ -19,7 +19,7 @@ export function modelledItems(items = []) {
   const feet = footSizes(items); // [FASE 6-FIKS] 6o: foten tas ut, men kapplengdene må vite om den
   return items.filter((i) => {
     const type = normalizeComponentName(i.component);
-    return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB", "Blindnav"].includes(type) && !/BASE ?PLATE/i.test(i.component || "") && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
+    return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB", "Blindnav", "WeldGap"].includes(type) && !/BASE ?PLATE/i.test(i.component || "") && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
   }).map(withBranchFlangeSize).map((i) => (feet.has(parsePrimaryDN(i.size_dn_nps)) ? { ...i, _footSize: true } : i)); // [FASE 6-FIKS]
 }
 
@@ -136,7 +136,9 @@ export function recheck(components, diagnostics, rows = []) {
   const pipes = components.filter((c) => c.component === "Pipe"), loosePipes = proven ? pipes.filter((c) => !c._approved && !proven.has(String(c.id))).map((c) => String(c.id)) : [];
   const unproven = !loosePipes.length ? "" : loosePipes.length === pipes.length ? NO_COORDINATES : `${loosePipes.length} av ${pipes.length} rør ligger ikke mellom to punkter med koordinater (nr. ${loosePipes.slice(0, 12).join(", ")}${loosePipes.length > 12 ? " …" : ""}). Retning og mål på dem er ikke kontrollert mot koordinatene.`;
   const gaskets = missingGaskets(components, lom);
-  const info = [...(diagnostics.info || []).filter((t) => !OWN.test(t)), ...(gaskets ? [`${gaskets} ${gaskets === 1 ? "pakning" : "pakninger"} i materiallisten er ikke med i modellen, fordi tykkelsen ikke er kjent. Lengden kan være noen millimeter for kort.`] : [])];
+  // [FASE 10-FIKS] 10g: sveiseåpningen er et kort rør i modellen, ikke en egen del.
+  const gaps = rows.filter((r) => normalizeComponentName(r.component) === "WeldGap").reduce((n, r) => n + (Number(r.quantity) || 1), 0) - components.filter((c) => c.component === "Pipe" && c.length_mm > 0 && c.length_mm <= 5).length;
+  const info = [...(diagnostics.info || []).filter((t) => !OWN.test(t)), ...(gaskets ? [`${gaskets} ${gaskets === 1 ? "pakning" : "pakninger"} i materiallisten er ikke med i modellen, fordi tykkelsen ikke er kjent. Lengden kan være noen millimeter for kort.`] : []), ...(gaps > 0 ? [`${gaps} ${gaps === 1 ? "sveiseåpning" : "sveiseåpninger"} i materiallisten er ikke med i modellen som eget mål.`] : [])];
   const issues = lomIssues.length + extra.length + pipeIssues.length + sizeIssues.length + continuityIssues.length + topologyWarnings.length + (diagnostics.ruleWarnings?.length || 0) + (diagnostics.drawingNotes?.length || 0);
   const open = components.filter((c) => reviewReasons(c).length).length;
   return { ...diagnostics, lomIssues, extraIssues: extra, pipeIssues, sizeIssues, unproven, continuityIssues, topologyWarnings, info, unlisted: !lom.length, openRows: open, reconciliationStatus: issues || open ? "deviation" : lom.length && !unproven ? "safe" : "unchecked" };

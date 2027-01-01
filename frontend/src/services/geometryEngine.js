@@ -31,6 +31,7 @@ export function normalizeComponentName(name) {
 
   // [FASE 6-FIKS] 6z: navnet på delen går foran ordet for det den sitter på.
   if (/^(GASKET|GSK|STUD|BOLT|STB)\b/.test(n)) return 'Fastener';
+  if (/^(FIELD (FIT )?WELD( GAP)?|WELD ?GAP|FFW)\b/.test(n)) return 'WeldGap'; // [FASE 10-FIKS] 10g
   if (/\bPIPE\b.*\b(SUPPORT|CLAMP|SHOE|HANGER|GUIDE)\b/.test(n)) return 'Support';
   if (/\bPIPE (END )?CAP\b/.test(n)) return 'Cap';
   if (/\bPIPE NIPPLE\b/.test(n)) return 'Nipple';

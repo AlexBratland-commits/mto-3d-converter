@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { analyzeRoute, checkAgainstDimensions } from "../src/services/analysis.js";
 import { readDimension, validateDimensionText } from "../src/services/geometryEngine.js";
 import { getPipeLengthAnomalies } from "../src/services/parseUtils.js";
+import { recheck } from "../src/services/modelCheck.js";
+import { isKnownPart } from "../src/services/dictionary.js";
+import { resolveMarks } from "../src/services/marks.js";
+import { placeRoute } from "../src/services/routePlacement.js";
 import { withListLengths } from "../src/services/listLengths.js";
 import { classifyPage, extractDimensions } from "../src/services/pdfTextLayer.js";
 
@@ -140,6 +144,56 @@ test("Fase 10e: støttemål lest i ny gjennomgang er ikke en endring av rørene"
   assert.deepEqual(changed(out), []);
   // Et mål AI leste ulikt, skal fortsatt synes, på begge sider av støtten.
   assert.deepEqual([...new Set(changed(await run([read(null, 1680), read(700)], ends, list)))], ["Lengden er endret fra 1680 til 1630 i ny gjennomgang. Kontroller mot tegningen"]);
+});
+
+// Rør 1 på 1200, T-stykke, rør 3 på 1100 rett fram og gren 4. Støtte 8 på 800, støtte 9 målt 700 videre: 300 mm inn på rør 3.
+const line = () => chain([["Pipe", "DN100", "E", 1200], ["Tee", "DN100", "E"], ["Pipe", "DN100", "E", 1100], ["Pipe", "DN100", "N", 900, "BRANCH:2"], ["Bend", "DN100", "E-to-UP", null, "3"], ["Pipe", "DN100", "UP", 600]]);
+const mark = (id, connects_from, offset_mm, offset_from = null) => ({ id, connects_from, component: "Support", size_dn_nps: "DN100", direction: "E", length_mm: null, offset_mm, offset_from });
+const placedAt = (out, id) => { const c = out.find((x) => x.id === id); return [c.start_x, !!c._unplaced]; };
+
+test("Fase 10f: støtte målt fra forrige støtte forbi et T-stykke", () => {
+  ["3", "8", "1", "BRANCH:3"].forEach((host) => {
+    const out = placeRoute([...line(), mark("8", "1", 800), mark("9", host, 700, "8")]);
+    assert.deepEqual([placedAt(out, "8"), placedAt(out, "9")], [[800, false], [1500, false]], host);
+    const last = out.find((c) => c.id === "6");
+    assert.deepEqual([last.end_x, last.end_z], [2300, 600]);
+  });
+  // Neste støtte i kjeden følger med, og en støtte på samme rør er som før.
+  const three = placeRoute([...line(), mark("8", "1", 800), mark("9", "8", 700, "8"), mark("10", "9", 200, "9")]);
+  assert.deepEqual([placedAt(three, "9"), placedAt(three, "10")], [[1500, false], [1700, false]]);
+  assert.deepEqual(placedAt(placeRoute([...line(), mark("8", "1", 800), mark("9", "1", 200, "8")]), "9"), [1000, false]);
+});
+
+test("Fase 10f: samme støttemål gjennom hele analysen", async () => {
+  const list = [row("Pipe", "DN100", 1095), row("Pipe", "DN100", 843), row("Pipe", "DN100", 795), row("Pipe", "DN100", 448), row("Equal Tee", "DN100"), row("90 Deg Elbow", "DN100"), row("Support", "DN100", null, 2)];
+  const out = await run([...line(), mark("8", "1", 800), mark("9", "3", 700, "8")], [at("1", 0, 0, 0), at("6", 2300, 0, 600), at("4", 1200, 900, 0)], list);
+  assert.deepEqual([placedAt(out.components, "8"), placedAt(out.components, "9"), end(out, "6")], [[800, false], [1500, false], [2300, 0, 600]]);
+});
+
+test("Fase 10f: motstridende eller for langt støttemål er ukjent", () => {
+  [["4", 700], ["3", 200], ["3", 1900]].forEach(([host, mm]) => assert.equal(placedAt(placeRoute([...line(), mark("8", "1", 800), mark("9", host, mm, "8")]), "9")[1], true, `${host} ${mm}`));
+});
+
+test("Fase 10f: det samme i spørsmålet om støtter", () => {
+  const parts = [...line(), mark("8", "1", null), mark("9", "3", null)], answer = (on_pipe, mm) => resolveMarks(parts, [{ id: "8", on_pipe: "1", mm: 800, from: "START" }, { id: "9", on_pipe, mm, from: "8" }])[1];
+  assert.deepEqual([answer("3", 700).on_pipe, answer("3", 700).offset_mm], ["3", 300]);
+  assert.equal(answer(null, 700).offset_mm, 300);
+  assert.equal(answer("1", 700).offset_mm, undefined);
+  assert.equal(answer("3", 200).offset_mm, undefined);
+});
+
+test("Fase 10g: sveiseåpningen i listen er et kort rør i modellen", async () => {
+  ["FIELD FIT WELD GAP", "Field Weld", "FFW", "WELD GAP"].forEach((n) => assert.ok(isKnownPart(n), n));
+  const parts = (name) => chain([["Pipe", "DN100", "E", 1300], [name, "DN100", "E", 2], ["Pipe", "DN100", "E", 1100]]);
+  const list = [row("Pipe", "DN100", 1299), row("Pipe", "DN100", 1099), row("FIELD FIT WELD GAP", "DN100", 2)];
+  for (const name of ["Pipe", "Field Fit Weld"]) {
+    const out = await run(parts(name), [at("1", 0, 0, 0), at("3", 2400, 0, 0)], list);
+    assert.deepEqual([out.components.map((c) => c.component), end(out, "3")], [["Pipe", "Pipe", "Pipe"], [2400, 0, 0]]);
+    assert.deepEqual([out.diagnostics.lomIssues, out.diagnostics.extraIssues, out.diagnostics.info.filter((x) => /sveiseåpning i/.test(x))], [[], [], []]);
+  }
+  const without = await run(chain([["Pipe", "DN100", "E", 2400]]), [at("1", 0, 0, 0), at("1", 2400, 0, 0)], list);
+  const again = recheck(without.components, without.diagnostics, list);
+  assert.equal(again.info.filter((x) => /1 sveiseåpning i materiallisten/.test(x)).length, 1);
 });
 
 const t = (str, x = 10, y = 10, angle = 0) => ({ str, x, y, width: str.length * 5, height: 8, angle });

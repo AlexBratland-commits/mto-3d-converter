@@ -541,3 +541,14 @@ PASS: tester for hvert punkt, også at ingenting endres når bevisene mangler el
 - Sammenligningen bruker nå avlesningene slik de var før koden delte eller kortet rørene. Det gjelder også deler som forsvant.
 - En støtte eller gjennomføring på samme rør er ikke flyttet selv om koblingen er skrevet som gren.
 - PASS: får støttene mål først i ny gjennomgang, merkes ingen rør, støtter eller bend som endret. En lengde, retning eller del AI leste ulikt, flagges som før.
+
+## 10f Støtter målt fra forrige støtte forbi et T-stykke
+- Målet fra forrige støtte følges videre langs samme rette linje, også forbi T-stykke, olet og sveis. Støtten settes på røret der målet slutter.
+- Det krever ett sikkert neste rør i samme retning, og at alle rørene på veien har lengde. Går linjen gjennom bend, flens, ventil eller et T-stykke med eget mål, er plassen ukjent og flagges som før.
+- Sier AI at støtten står på et annet rør enn der målet slutter, er svaret motstridende. Da er plassen ukjent. Det gjelder både første lesning og det egne spørsmålet om støtter.
+
+## 10g Sveiseåpning i materiallisten
+- «Field Fit Weld Gap», «Field Weld», «Weld Gap» og «FFW» er en kjent radtype, og raden merkes ikke som ukjent.
+- Åpningen er et rør på 5 mm eller mindre i modellen. Raden i listen telles derfor ikke som en egen del, og etterlyses ikke hos AI. Har modellen færre åpninger enn listen, står det under «Om målene i modellen».
+- Leser AI åpningen som en egen del med lengde inntil 5 mm, blir den et slikt rør.
+- PASS: prøvetegning 06 gir støtter på 500, 1000 og 2250, én sveiseåpning og ingen avvik. Motstridende støttemål flagges. Kundetegningene er uendret.

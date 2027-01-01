@@ -1,4 +1,5 @@
 import { checkCuts } from "./cutCheck.js";
+import { carryAlong } from "./marks.js"; // [FASE 10-FIKS]
 import { equalFlange, flangeJoints, listedGaskets } from "./flanges.js";
 import { estimateComponentLength, getVector, largestDN, normalizeDirKey, parseBendParts, resolveParent } from "./geometryEngine.js";
 import { placeMark } from "./marks.js";
@@ -54,12 +55,17 @@ function withSkew(c) {
 export function expandMeasures(source) {
   // En støtte kan være målt fra forrige støtte. Summen fra rørets start regnes her, ikke av AI.
   const byId = new Map(source.map((c) => [String(c.id), c]));
-  const offset = (c, seen = new Set()) => {
-    const own = Number(c.offset_mm), from = byId.get(String(c.offset_from ?? ""));
+  const hostOf = (c) => { let p = byId.get(String(c.connects_from).replace("BRANCH:", "")); for (let n = 0; isMark(p) && n < source.length; n++) p = byId.get(String(p.connects_from).replace("BRANCH:", "")); return p?.component === "Pipe" ? p : null; };
+  // [FASE 10-FIKS] 10f: røret merket står på, og målet fra starten av det. Kjeden kan gå forbi et T-stykke.
+  const spot = (c, seen = new Set()) => {
+    const own = Number(c.offset_mm), from = byId.get(String(c.offset_from ?? "")), host = hostOf(c);
     if (!(own > 0) || seen.has(c)) return null;
-    if (!isMark(from)) return own;
-    const before = offset(from, seen.add(c));
-    return before === null ? null : before + own;
+    if (!isMark(from)) return { pipe: host, mm: own };
+    const before = spot(from, seen.add(c));
+    if (!before) return null;
+    const mm = before.mm + own, to = before.pipe && carryAlong(source, before.pipe, mm);
+    if (!before.pipe || (!to && host === before.pipe)) return { pipe: host, mm };
+    return to && [to.pipe, before.pipe, hostOf(from)].includes(host) ? to : null;
   };
   // [FASE 6-FIKS] Målet kan også gå fra støtten eller gjennomføringen til enden av røret.
   const toEnd = (c, seen = new Set()) => {
@@ -71,7 +77,11 @@ export function expandMeasures(source) {
   };
   const lengthBefore = (c) => { let p = byId.get(String(c.connects_from)); for (let n = 0; isMark(p) && n < source.length; n++) p = byId.get(String(p.connects_from)); return p?.component === "Pipe" ? Number(p.length_mm) : 0; };
   const fromStart = (c) => { const rest = toEnd(c), at = rest === null ? null : lengthBefore(c) - rest; return at > 0 ? at : null; };
-  const items = source.map((c) => withSkew(isMark(c) ? { ...c, offset_mm: Number(c.offset_end_mm) > 0 ? fromStart(c) : offset(c), offset_from: null, offset_end_mm: null } : c));
+  const spots = new Map(source.filter((c) => isMark(c) && !(Number(c.offset_end_mm) > 0)).map((c) => [String(c.id), spot(c)]));
+  const moved = (c) => { const s = spots.get(String(c.id)); return s?.pipe && s.pipe !== hostOf(c) ? String(s.pipe.id) : null; };
+  // Det som hang på et merke som flyttes til neste rør, henger på det merket sto på.
+  const onto = (c) => { let ref = c.connects_from; for (let n = 0; n < source.length; n++) { const p = byId.get(String(ref)); if (!isMark(p) || !moved(p)) break; ref = p.connects_from; } return ref; };
+  const items = source.map((c) => withSkew(isMark(c) ? { ...c, connects_from: moved(c) || onto(c), offset_mm: Number(c.offset_end_mm) > 0 ? fromStart(c) : spots.get(String(c.id))?.mm ?? null, offset_from: null, offset_end_mm: null } : onto(c) === c.connects_from ? c : { ...c, connects_from: onto(c) }));
   const out = items.map((c) => ({ ...c }));
   const find = (ref) => { const id = String(ref ?? "").replace("BRANCH:", ""); return out.find((c) => String(c.id) === id); };
   const ids = new Set(out.map((c) => String(c.id)));

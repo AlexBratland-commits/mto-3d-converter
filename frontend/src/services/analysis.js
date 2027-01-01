@@ -97,6 +97,8 @@ export function selectRescanItems(candidates, lomIssues, known = null) {
 // [FASE 8-FIKS] 8b: AI sin egen tvil, og lengder uten avskrevet måltall. Ingenting rettes, det blir bare synlig.
 const DOUBT = 0.5;
 const withOwnDoubt = (c) => { const sure = c?.confidence ?? c?.conf; return sure !== null && sure !== undefined && sure !== "" && Number(sure) < DOUBT ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), "AI oppga selv at avlesningen av delen er usikker"] } : c; };
+// [FASE 10-FIKS] 10g: en sveiseåpning er et kort rør i modellen.
+const gapAsPipe = (c) => (normalizeComponentName(c.component) === "WeldGap" && Number(c.length_mm) > 0 && Number(c.length_mm) <= 5 ? { ...c, component: "Pipe" } : c);
 const unwritten = (c) => (Number(c.length_mm) > 0 && !c.dimension_text && ["Pipe", "Valve", "Flange", "Reducer", "Nipple"].includes(normalizeComponentName(c.component)) ? { ...c, _unwritten: true } : c);
 
 const toRouteItem = (raw) => {
@@ -163,7 +165,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const prompt = getUserPrompt(orientation, customStandards, ocrTexts, lom, facts);
   const ask = (text, title) => callVision({ apiKey, model, images, system: getSystemPrompt(), prompt: text, maxTokens: 40000, timeoutMs: 300000, retry: false, title });
   const build = (answer) => {
-    const observed = validateDimensionText(extractList(answer.json, ["components"]).map(withOwnDoubt)).map(toRouteItem).map((c) => partFromWords(c, words)); // [FASE 7-FIKS] 7c
+    const observed = validateDimensionText(extractList(answer.json, ["components"]).map(withOwnDoubt)).map(toRouteItem).map((c) => partFromWords(c, words)).map(gapAsPipe); // [FASE 7-FIKS] 7c
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed.map(unwritten), facts.dimensions);
     const ordered = withListedFlanges(nippoFromBranch(dropFlangeBeforePlug(moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom), lom), lom), lom); // [FASE 6-FIKS]

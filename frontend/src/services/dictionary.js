@@ -17,7 +17,7 @@ export const PARTS = {
   Support: "Støtte", DeckPenetration: "Gjennomføring", Instrument: "Instrument",
 };
 const UNKNOWN = "Ukjent komponenttype";
-const KNOWN = new Set(["Bend", "Blindnav", "Spectacle Blind", "Flange", "Valve", "Pipe", "Weldlet", "Reducer", "Tee", "Nipple", "Drip Ring", "Fastener", "Support", "DeckPenetration", "ReinforcingPad", "Bracing", "WearPlate", "Instrument", "Plug", "Cap"]);
+const KNOWN = new Set(["WeldGap", "Bend", "Blindnav", "Spectacle Blind", "Flange", "Valve", "Pipe", "Weldlet", "Reducer", "Tee", "Nipple", "Drip Ring", "Fastener", "Support", "DeckPenetration", "ReinforcingPad", "Bracing", "WearPlate", "Instrument", "Plug", "Cap"]);
 const OTHER = /\b(HUB|LOCK|SHOE|KOBLING|COUPLING|HOSE|CROSS|UNION|BASE ?PLATE)\b/i;
 export const isKnownPart = (name) => KNOWN.has(normalizeComponentName(name)) || !!classifyDescription(name || "") || OTHER.test(name || "");
 
