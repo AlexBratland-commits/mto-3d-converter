@@ -19,7 +19,7 @@ test("Fase 5o: leste mål gir riktig ende, olet tar ingen lengde, flens ligger i
   assert.deepEqual([p.get("5").start_x, p.get("4").end_x, p.get("4").start_x], [1100, 1100, 1070]);
   assert.deepEqual([p.get("2").start_x, p.get("2").end_x, p.get("6").start_x, p.get("6").end_y], [700, 700, 700, -500]);
   assert.equal(p.get("8").end_x, 1000); // 300 er et rundt tall, men avskrevet
-  assert.equal(p.get("4")._needsReview, undefined);
+  assert.match(p.get("4")._reviewReasons.join(), /anslag på 30 mm/); // [FASE 6-FIKS] 6t: et anslag skal synes
   const result = mergeAndCalculate([], [...p.values()], { x: 0, y: 0, z: 0 });
   assert.deepEqual(result.continuityIssues, []);
   assert.equal(result.components.find((x) => x.id === "5").end_x, 2000);
@@ -30,10 +30,10 @@ test("Fase 5o: ulest mål flagges, og koordinatene avslører det", () => {
   assert.match(p.get("9")._reviewReasons[0], /ikke lest/);
   const all = [...p.values()], at = (component_id, where, east, north) => ({ component_id, at: where, east, north, el: 10 });
   const good = [at("1", "start", 5000, 8000), at("5", "end", 7015, 8000)];
-  assert.deepEqual(checkEndpoints(all, good), { checked: 1, notes: [], hints: [] });
+  assert.deepEqual(checkEndpoints(all, good), { checked: 1, notes: [], hints: [], residual: 15 });
   const bad = checkEndpoints(all, [...good, at("8", "end", 6150, 7500)]);
   assert.match(bad.notes[0], /150 mm lenger øst/);
-  assert.deepEqual(checkEndpoints(all, undefined), { checked: 0, notes: [], hints: [] });
+  assert.deepEqual(checkEndpoints(all, undefined), { checked: 0, notes: [], hints: [], residual: 0 });
   assert.equal(checkEndpoints(all, [good[0], { component_id: "5", at: "end", east: null, north: null, el: null }]).checked, 0);
   assert.equal(checkEndpoints(all, [good[0], { component_id: "5", at: "end", east: null, north: null, el: 10 }]).checked, 1); // Fase 5w: bare høyde
 });

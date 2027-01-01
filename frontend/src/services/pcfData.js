@@ -2,7 +2,7 @@ import { normalizeComponentName, resolveParent } from "./geometryEngine.js";
 import { flangeClass } from "./flangeStandard.js";
 import { isGasket, withBranchFlangeSize } from "./flanges.js";
 import { canonicalSizeKey } from "./parseUtils.js";
-import { degreesBetween, vectorOf } from "./fittings.js";
+import { degreesBetween, elbowKind, vectorOf } from "./fittings.js";
 import { insertGaskets } from "./pcfExport.js";
 import { controlPoints, move } from "./routePlacement.js";
 
@@ -36,6 +36,7 @@ export function withPcfData(components, { endpoints, origin = null, rows: list =
       if (outer === onFlange) own = own.filter((r) => isBlind(r) === outer);
     }
     if (c.component === "Bend" && own.length > 1 && own.every(elbow)) { const angle = angleOf(source); if (angle) own = own.filter((r) => elbow(r) === angle); }
+    if (c.component === "Bend" && !c.description && new Set(own.map((r) => elbowKind(r.description) || "LR")).size > 1) c._mixedRadius = true; // [FASE 6-FIKS] 6t
     // Passer flere ulike rader, vet vi ikke hvilken det er. Feltet står da tomt.
     const pick = (f) => { const values = new Set(own.map((r) => String(r[f] ?? "").trim())); return values.size === 1 ? [...values][0] || null : null; };
     FIELDS.forEach((f) => { if (!c[f]) { const v = pick(f); if (v) c[f] = v; } });

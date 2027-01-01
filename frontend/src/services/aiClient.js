@@ -2,7 +2,7 @@
    [FASE 3b] Ett sted for OpenRouter-kall, så feil- og avkuttings-
    håndtering er lik for alle lesninger.
    ================================================================ */
-import { safeParseJSON } from "./parseUtils.js";
+import { parseAnswer } from "./parseUtils.js";
 
 const URL_CHAT = "https://openrouter.ai/api/v1/chat/completions";
 const PLAIN_TOKENS = 16000; // eldre modeller tar ikke mer
@@ -51,15 +51,18 @@ export async function callVision({ apiKey, model, system, prompt, images, maxTok
   if (choice?.finish_reason === "length" && !retried) {
     return callVision({ apiKey, model, system, prompt, images, maxTokens: Math.round(maxTokens * 1.75), timeoutMs, title }, true);
   }
-  return { json: safeParseJSON(choice?.message?.content), text: String(choice?.message?.content ?? ""), truncated: choice?.finish_reason === "length" };
+  // [FASE 6-FIKS] 6z: et svar som stopper midt i, er kuttet selv om tjenesten sier at det er ferdig.
+  const { json, cut } = parseAnswer(choice?.message?.content);
+  return { json, text: String(choice?.message?.content ?? ""), truncated: choice?.finish_reason === "length" || cut };
 }
 
 /** Henter lista fra svaret enten modellen svarte med array eller objekt. */
 export function extractList(json, keys = ["mto_items", "components", "items", "rows"]) {
-  if (Array.isArray(json)) return json;
+  const rows = (list) => list.filter((r) => r && typeof r === "object" && !Array.isArray(r)); // [FASE 6-FIKS] tomme elementer er ikke rader
+  if (Array.isArray(json)) return rows(json);
   if (!json || typeof json !== "object") return [];
   const key = keys.find((k) => Array.isArray(json[k]));
-  return key ? json[key] : [];
+  return key ? rows(json[key]) : [];
 }
 
 /** Oppdatert liste over modeller som tar imot bilder. Tom liste ved feil. */

@@ -1,13 +1,13 @@
-import { footSizes } from "./cutCheck.js";
+import { compareParts, modelledItems, recheck } from "./modelCheck.js";
 import { closeRoute, withFlangeFromEnds, withInchSizes } from "./closure.js";
-import { canonicalSizeKey, normalizeSizeToDN, parsePrimaryDN } from "./parseUtils.js";
+import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
 import { calculateAbsoluteCoordinatesLinear, buildRouteFromGraph, validateTopologyRules, validateContinuityLinear, normalizeComponentName, normalizeRouteItem, sanitizeRouteGeometry, validateDimensionText } from "./geometryEngine.js";
 import { getSystemPrompt, getUserPrompt, getTargetedRescanPrompt, getReviewPrompt } from "./aiPrompts.js";
 import { callVision, extractList } from "./aiClient.js";
-import { dropFlangeBeforePlug, moveFlangesOffWeldedValves, nameFromList, nippoFromBranch, withBranchFlangeSize, withFlangeLengths } from "./flanges.js";
+import { dropFlangeBeforePlug, moveFlangesOffWeldedValves, nameFromList, nippoFromBranch, withFlangeLengths, withListedFlanges } from "./flanges.js";
 import { addGaskets } from "./gaskets.js";
 import { getMarksPrompt, getPlacesPrompt, readNumbers, readPlaces, resolveMarks, withMarkAnswer } from "./marks.js";
-import { placeRoute, checkEndpoints, checkStructure, routeNotes, withoutJoints, cutFindings, cutHints } from "./routePlacement.js";
+import { placeRoute, checkEndpoints, checkStructure, routeNotes, cutFindings, cutHints } from "./routePlacement.js";
 
 /* ================================================================
    [FASE 3b] Analysekjeden, flyttet ut av DrawingUploader.jsx slik at UI og
@@ -27,69 +27,27 @@ const correctionMap = {
 // MTO "WELDLET DN250" og AI "DN250XDN80" matcher som samme fysiske del i stedet
 // for å vises som samtidig "mangler" og "ekstra" i avviksrapporten.
 export const mergeAndCalculate = (lomItems, routeItems, originPoint) => {
-  const lomNormalized = lomItems
-    .map(i => ({ ...i, normalizedType: normalizeComponentName(i.component), normalizedSize: canonicalSizeKey(i.size_dn_nps || i.size) }))
-    .filter(i => i.normalizedType !== 'Fastener');
-
-  const lomMap = {};
-  lomNormalized.forEach(i => { 
-    const k = `${i.normalizedType}_${i.normalizedSize}`; 
-    if (!lomMap[k]) lomMap[k] = { expected: 0, found: 0, component: i.normalizedType, size: i.normalizedSize }; 
-    lomMap[k].expected += Number(i.quantity) || 1; 
-  });
-
+  // [FASE 6-FIKS] 6r: tellingen er felles med kontrollen etter rettinger, og går begge veier.
   const routeNormalized = routeItems.map(i => ({ ...i, normalizedType: normalizeComponentName(i.component || ''), normalizedSize: canonicalSizeKey(i.size_dn_nps || i.size) }));
-
-  let lomIssues = [];
-  let extraIssues = [];
-
-  const routeMap = {};
-  routeNormalized.forEach(i => { 
-    const k = `${i.normalizedType}_${i.normalizedSize}`;
-    if (!routeMap[k]) routeMap[k] = { found: 0, component: i.normalizedType, size: i.normalizedSize };
-    routeMap[k].found++;
-  });
-
-  Object.keys(lomMap).forEach(k => {
-    if (routeMap[k]) lomMap[k].found = routeMap[k].found;
-  });
-
-  Object.entries(lomMap).forEach(([k, v]) => {
-    if (v.component === 'Pipe') return;
-    if (v.found < v.expected) lomIssues.push({ key: k, component: v.component, size: v.size, expected: v.expected, found: v.found, missing: v.expected - v.found });
-  });
-
-  Object.entries(routeMap).forEach(([k, v]) => {
-    if (v.component === 'Pipe') return;
-    if (!lomMap[k]) {
-      extraIssues.push({ key: k, component: v.component, size: v.size, found: v.found, extra: v.found });
-    }
-  });
+  const counted = compareParts(routeItems, lomItems);
+  let { lomIssues, extraIssues } = counted;
 
   if (extraIssues.length > 0 && lomIssues.length > 0) {
     extraIssues.forEach((extra) => {
-      const targetComponent = correctionMap[extra.component];
-      if (targetComponent) {
-        const missingIndex = lomIssues.findIndex(m => m.component === targetComponent && m.size === extra.size && m.missing > 0);
-        if (missingIndex !== -1) {
-          const missing = lomIssues[missingIndex];
-          const compToFix = routeNormalized.find(c =>
-            normalizeComponentName(c.component) === extra.component &&
-            canonicalSizeKey(c.size_dn_nps || c.size) === extra.size
-          );
-
-          if (compToFix) {
-            compToFix.component = targetComponent.charAt(0) + targetComponent.slice(1).toLowerCase();
-            compToFix._autoFixed = true;
-            missing.missing--;
-            missing.found++;
-            if (missing.missing === 0) lomIssues.splice(missingIndex, 1);
-            extra.fixed = true;
-          }
-        }
+      const targetComponent = correctionMap[extra.component.toUpperCase()];
+      // [FASE 6-FIKS] 6u: bare når listen ikke har typen i det hele tatt, én del om gangen, og alltid synlig på raden.
+      while (targetComponent && !extra.expected && extra.extra > 0) {
+        const missing = lomIssues.find(m => m.component.toUpperCase() === targetComponent && m.size === extra.size && m.missing > 0);
+        const at = routeNormalized.findIndex(c => c.component === extra.component && canonicalSizeKey(c.size_dn_nps || c.size) === extra.size);
+        if (!missing || at === -1) break;
+        const name = targetComponent.charAt(0) + targetComponent.slice(1).toLowerCase(), old = routeNormalized[at];
+        routeNormalized[at] = { ...old, component: name, normalizedType: name, _autoFixed: true, _needsReview: true, _reviewReasons: [...(old._reviewReasons || []), `Lest som ${old.component}, men materiallisten har bare ${name} i denne størrelsen`] };
+        missing.missing--; missing.found++;
+        extra.extra--; extra.found--;
       }
     });
-    extraIssues = extraIssues.filter(e => !e.fixed);
+    lomIssues = lomIssues.filter(m => m.missing > 0);
+    extraIssues = extraIssues.filter(e => e.extra > 0);
   }
 
   const { components: withCoords, topologyWarnings, continuityIssues: graphContinuityIssues, usedGraphSchema } = buildRouteFromGraph(routeNormalized, originPoint);
@@ -100,15 +58,7 @@ export const mergeAndCalculate = (lomItems, routeItems, originPoint) => {
   return { components: withCoords, lomIssues, extraIssues, topologyWarnings, ruleWarnings, continuityIssues, usedGraphSchema, reconciliationStatus };
 };
 
-// Påsveiste deler og låser inngår i MTO-en, men modelleres ikke i 3D. De skal derfor ikke
-// etterlyses som «mangler i tegning» eller telle i nevneren for komponentscoren.
-export function modelledItems(items = []) {
-  const feet = footSizes(items); // [FASE 6-FIKS] 6o: foten tas ut, men kapplengdene må vite om den
-  return items.filter((i) => {
-    const type = normalizeComponentName(i.component);
-    return !["WearPlate", "ReinforcingPad", "Bracing", "KOBLING", "HUB", "Blindnav"].includes(type) && !/BASE ?PLATE/i.test(i.component || "") && !/\b(SHOE|LOCK)\b/i.test(i.component || "");
-  }).map(withBranchFlangeSize).map((i) => (feet.has(parsePrimaryDN(i.size_dn_nps)) ? { ...i, _footSize: true } : i)); // [FASE 6-FIKS]
-}
+export { modelledItems }; // [FASE 6-FIKS] 6r: flyttet til modelCheck.js
 
 // Måltall fra tekstlaget er eksakte. En AI-lengde som ikke finnes der er feillest eller
 // summert av modellen. Den beholdes som observasjon, men flagges.
@@ -187,7 +137,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem);
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed, facts.dimensions);
-    const ordered = nippoFromBranch(dropFlangeBeforePlug(moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom), lom), lom); // [FASE 6-FIKS]
+    const ordered = withListedFlanges(nippoFromBranch(dropFlangeBeforePlug(moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom), lom), lom), lom); // [FASE 6-FIKS]
     const sized = (list) => withFlangeLengths(list, lom, placeRoute);
     const base = addGaskets(withFlangeFromEnds(sized(closeRoute(sized(ordered), answer.json?.endpoints, lom)), answer.json?.endpoints), answer.json?.endpoints, lom);
     const result = mergeSafely(lom, base, origin);
@@ -272,7 +222,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
         // Uten kjent forgjenger vet vi ikke hvor delen sitter – da legges den ikke inn.
         .filter((c) => known.has(String(c.connects_from ?? "").replace("BRANCH:", "")))
         .map((c, i) => ({ ...c, id: String(maxId + i + 1), confidence: Math.min(c.confidence || 0.5, 0.5), _needsReview: true, _reviewReasons: ["Funnet i ekstra søk etter manglende deler"] }));
-      if (extra.length) result = mergeSafely(lom, [...base, ...sanitizeRouteGeometry(extra, lom).map((c, i) => ({ ...c, connects_from: extra[i].connects_from }))], origin);
+      if (extra.length) result = mergeSafely(lom, [...base, ...sanitizeRouteGeometry(extra, lom, { link: false }).map((c, i) => ({ ...c, connects_from: extra[i].connects_from }))], origin);
     } catch (err) {
       console.warn("Ekstra søk feilet, beholder første resultat:", err);
     }
@@ -281,24 +231,19 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const { diagnostics, ...split } = splitResult(result, lom);
   // [FASE 5-FIKS]
   const endpoints = run.json?.endpoints || [];
-  const { components, notes } = routeNotes(split.components, endpoints, lom);
-  diagnostics.extraIssues = withoutJoints(diagnostics.extraIssues, lomItems);
+  const { components, notes, info } = routeNotes(split.components, endpoints, lom);
   diagnostics.drawingNotes = notes;
+  diagnostics.info = info;
   diagnostics.endpoints = endpoints; // kontrollen gjøres på nytt når en lengde rettes i tabellen
-  if (!diagnostics.lomIssues.length && !diagnostics.extraIssues.length && !diagnostics.continuityIssues.length) diagnostics.reconciliationStatus = "safe";
   if (truncated) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, "Svaret fra modellen ble kuttet. Komponenter kan mangle."];
   if (dims.unmatched) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `${dims.unmatched} rørlengder finnes ikke som måltall på tegningen. Se radene merket «Kontroller».`];
-  return { components, diagnostics };
+  return { components, diagnostics: recheck(components, diagnostics, lomItems) }; // [FASE 6-FIKS] 6r
 }
 
 /** PCF er målte data: aldri gjennom sanitizeRouteGeometry (se FASE 2d). */
-export function analyzePcf(pcfComponents, pcfWarnings, lomItems = []) {
+export function analyzePcf(pcfComponents, pcfWarnings, lomItems = [], notes = []) {
   const { components, diagnostics } = splitResult(mergeSafely(modelledItems(lomItems), pcfComponents, { x: 0, y: 0, z: 0 }), lomItems);
-  // [FASE 3e] Grener starter på teens grenpunkt og ikke i enden av den. Koblingen er allerede
-  // bekreftet av sammenfallende punkter, så avstanden til enden er ikke et brudd.
-  const wasBroken = diagnostics.continuityIssues.length > 0;
-  diagnostics.continuityIssues = diagnostics.continuityIssues.filter((i) => !components[i.index]?._connectionVerified);
-  if (wasBroken && !diagnostics.continuityIssues.length && !diagnostics.lomIssues.length && !diagnostics.extraIssues.length) diagnostics.reconciliationStatus = "safe";
+  // [FASE 6-FIKS] 6r: hull regnes mot alle punktene på delen foran, så en gren som starter på teens grenpunkt, er ikke et brudd.
   diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, ...pcfWarnings];
-  return { components, diagnostics };
+  return { components, diagnostics: recheck(components, { ...diagnostics, drawingNotes: notes }, lomItems) };
 }

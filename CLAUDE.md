@@ -39,6 +39,8 @@ ResultsPanel.jsx
   uten mål fra datablad er forenklet. `stepExport.js` er den gamle eksporten
 - Skillet mellom flens og rør er usikkert inntil 3 mm når listen ikke oppgir
   sveiseåpning. Totalmålet påvirkes ikke
+- Rør i STEP er massive. Rørlengde mot listen har toleranse 30 mm + 8 mm per rør
+  (`modelCheck.js`)
 - AI-visjonsvarians: 63–95 % komponenter på samme tegning (2.5 Flash)
 - Håndskrevne MTO-er: AI-lesing = utkast, mennesket er kalibrator
 

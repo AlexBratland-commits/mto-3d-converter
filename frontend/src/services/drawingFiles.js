@@ -10,11 +10,15 @@ export const isPdfFile = (file) => file.type === "application/pdf" || /\.pdf$/i.
 
 const EMPTY = { hasTextLayer: false, mto: null, process: null, dimensions: [], coordinates: [], annotations: [] };
 
+// [FASE 6-FIKS] 6z: en for stor fil skal stoppes med en beskjed, ikke fryse siden.
+const MAX_BYTES = 100 * 1024 * 1024, MAX_PAGES = 200;
+
 /**
  * [FASE 3a] Leser en fil side for side. source holdes i minnet (rendering ved behov),
  * page er ren data som kan lagres i prosjektet.
  */
 export async function readDrawingFile(file, onPage) {
+  if (file.size > MAX_BYTES) throw new Error(`${file.name} er over 100 MB og kan ikke leses.`);
   if (!isPdfFile(file)) {
     const bitmap = await createImageBitmap(file);
     // Et bilde har ingen tekst å klassifisere på. Brukeren har valgt det, så det regnes som iso.
@@ -22,6 +26,7 @@ export async function readDrawingFile(file, onPage) {
     return;
   }
   const pdf = await pdfjsLib.getDocument(pdfOptions(await file.arrayBuffer())).promise;
+  if (pdf.numPages > MAX_PAGES) { const pages = pdf.numPages; await pdf.destroy?.(); throw new Error(`${file.name} har ${pages} sider. Grensen er ${MAX_PAGES}. Del filen først.`); }
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
     const result = readPageDeterministic(await readPageContent(page, pdfjsLib.Util));

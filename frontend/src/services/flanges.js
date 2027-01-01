@@ -2,6 +2,7 @@ import { getVector, normalizeComponentName, parseBendParts, resolveParent } from
 import { canonicalSizeKey, parsePrimaryDN, PIPE_STANDARDS } from "./parseUtils.js";
 import { straightRuns } from "./cutCheck.js";
 import { elbowReach, REDUCER_MM } from "./fittings.js";
+import { flangeClass, flangeSize } from "./flangeStandard.js";
 
 /* [FASE 6-FIKS] Flensene kontrollert mot materiallisten og mot hverandre. */
 const FACED = new Set(["Flange", "Spectacle Blind"]);
@@ -81,13 +82,39 @@ export function listedGaskets(rows = []) {
   return out;
 }
 
+const classOf = (c) => flangeClass(c.rating, c.description);
+/** [FASE 6-FIKS] 6t: Umålte flenser får mål fra B16.5 når listen gir én klasse. Ulike klasser i samme størrelse må aldri låne lengde av hverandre. */
+export function withListedFlanges(items, rows = []) {
+  const { parentOf, childrenOf } = family(items);
+  const listed = rows.filter((r) => normalizeComponentName(r.component) === "Flange" || (/BLIND|\bBLD\b/i.test(`${r.component} ${r.description || ""}`) && !/SPECT|SPADE|SPACER/i.test(`${r.component} ${r.description || ""}`)));
+  const isBlind = (r) => /BLIND|\bBLD\b/i.test(`${r.component} ${r.description || ""}`);
+  return items.map((c) => {
+    if (c.component !== "Flange") return c;
+    const own = listed.filter((r) => dnOf(r) === dnOf(c)), joined = own.filter((r) => !isBlind(r));
+    const mixed = new Set(joined.map((r) => classOf(r) ?? "?")).size > 1;
+    const out = mixed ? { ...c, _flangeMixed: true } : c;
+    if (Number(c.dimension_text) > 0 || Number(c.length_mm) > 0 && c._lengthSource === "AI_vision") return out;
+    const outer = !childrenOf(c).length && parentOf(c)?.component === "Flange", blinds = own.filter(isBlind);
+    const pool = (outer && blinds.length ? blinds : joined).filter((r) => !classOf(c) || classOf(r) === classOf(c));
+    const classes = new Set(pool.map(classOf)), [cls] = classes, size = classes.size === 1 && cls ? flangeSize(dnOf(c), cls) : null;
+    if (!size) return out;
+    if (outer && blinds.length) return { ...out, _standard: { mm: Math.round(size.thick), cls } };
+    if (outer || !pool.every((r) => /\bWN\b|WELD(ING)?[- ]?NECK/i.test(`${r.component} ${r.description || ""}`))) return out;
+    // Fra CL600 og med RTJ kommer tetningsflaten i tillegg til målet i tabellen.
+    return { ...out, _standard: { mm: size.long, cls, more: cls >= 600 || pool.some((r) => /\bRTJ\b|RING[- ]?JOINT/i.test(r.description || "")) } };
+  });
+}
+
 /** Lengden på flensen selv, regnet fra like flenser på tegningen. Null når færre enn to er enige. */
 export function equalFlange(components, flange, isRead) {
   if (flange.component !== "Flange") return null;
   const { parentOf, childrenOf } = family(components), dn = dnOf(flange);
   // Ytterst på en annen flens sitter det gjerne en blindflens, og den har en annen lengde.
   if (!childrenOf(flange).length && parentOf(flange)?.component === "Flange") return null;
-  const found = components.filter((c) => c.component === "Flange" && isRead(c) && dnOf(c) === dn).map((c) => {
+  const cls = classOf(flange);
+  // [FASE 6-FIKS] 6t: bare flenser i samme klasse er like. Er klassene blandet, må begge være kjent.
+  const alike = (c) => (cls && classOf(c) ? cls === classOf(c) : !flange._flangeMixed);
+  const found = components.filter((c) => c.component === "Flange" && isRead(c) && dnOf(c) === dn && alike(c)).map((c) => {
     const near = [parentOf(c), ...childrenOf(c)].filter(Boolean);
     if (near.some((x) => ["Tee", "Weldlet"].includes(x.component))) return null;
     const bends = near.filter((x) => x.component === "Bend");
@@ -164,7 +191,7 @@ function flangeFromCuts(runs, pieces, max) {
 /** [FASE 6-FIKS] Lengden på flenser som ikke er målt, fra kapplengdene og nippelen i listen. `place` er placeRoute. */
 export function withFlangeLengths(items, rows, place) {
   if (!items.some((c) => c.component === "Flange" && !c._flange_mm && !(Number(c.dimension_text) > 0))) return items;
-  const placed = place(items), own = new Map();
+  const placed = place(items), own = new Map(), split = new Map();
   const hosted = placed.filter((c) => c.component === "Flange" && c._flangeHost);
   if (!hosted.length) return items;
   const byId = new Map(placed.map((c) => [String(c.id), c]));
@@ -175,8 +202,10 @@ export function withFlangeLengths(items, rows, place) {
     const rest = lengths.size === 1 ? Number(nipple.length_mm) - [...lengths][0] : 0;
     if (rest >= 20 && hosted.filter((x) => x._flangeHost === f._flangeHost).length === 1) own.set(String(f.id), rest);
   });
-  const cut = straightRuns(placed).filter((r) => r.cut !== null);
+  const cut = straightRuns(placed, rows).filter((r) => r.cut !== null);
   new Set(hosted.map(dnOf)).forEach((dn) => {
+    const same = items.filter((c) => c.component === "Flange" && dnOf(c) === dn); // [FASE 6-FIKS] 6t
+    if (same.some((c) => c._flangeMixed) || new Set(same.map((c) => classOf(c) ?? "?")).size > 1) return;
     const runs = cut.filter((r) => r.dn === dn).map((r) => {
       const on = hosted.filter((f) => r.pipes.some((p) => String(p.id) === String(f._flangeHost)) && dnOf(f) === dn);
       return { n: on.length, total: r.cut + on.reduce((s, f) => s + size(f), 0) };
@@ -190,9 +219,9 @@ export function withFlangeLengths(items, rows, place) {
     if (r.component !== "Reducer" || own.has(String(f.id)) || f._lengthSource === "equal_flange" || hosted.filter((x) => x._flangeHost === f._flangeHost).length !== 1) return;
     const dns = (String(r.size_dn_nps || "").match(/\d+/g) || []).map(Number), rest = Number(r.length_mm) - (REDUCER_MM[Math.max(...dns)] || Infinity);
     const od = PIPE_STANDARDS.find((s) => Number(s.dn) === dnOf(f))?.od_mm || 0;
-    if (dns.length === 2 && rest >= 30 && rest <= 2.5 * od) own.set(String(f.id), rest);
+    if (dns.length === 2 && rest >= 30 && rest <= 2.5 * od) { own.set(String(f.id), rest); split.set(String(f.id), REDUCER_MM[Math.max(...dns)]); }
   });
   // Ytterst på en annen flens sitter det gjerne en blindflens, og den har en annen lengde.
   const { parentOf, childrenOf } = family(items);
-  return items.map((c) => (own.has(String(c.id)) && (childrenOf(c).length || parentOf(c)?.component !== "Flange") ? { ...c, _flange_mm: own.get(String(c.id)) } : c));
+  return items.map((c) => (own.has(String(c.id)) && (childrenOf(c).length || parentOf(c)?.component !== "Flange") ? { ...c, _flange_mm: own.get(String(c.id)), ...(split.has(String(c.id)) ? { _reducerSplit_mm: split.get(String(c.id)) } : {}) } : c)); // [FASE 6-FIKS] 6t: delingen meldes
 }

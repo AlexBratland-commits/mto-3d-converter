@@ -54,3 +54,9 @@ export function downloadWorkbook(data, fileName) {
   if (wb) XLSX.writeFile(wb, fileName);
   return !!wb;
 }
+
+/** [FASE 6-FIKS] 6z: CSV med BOM. Tekst som Excel ville lest som en formel får en apostrof foran. Tall røres ikke. */
+export function toCsv(rows) {
+  const safe = (v) => (typeof v === "string" && /^[=+\-@\t\r]/.test(v) && !/^[+-]?\d+([.,]\d+)?$/.test(v) ? `'${v}` : v);
+  return `\ufeff${XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, safe(v)])))))}`;
+}

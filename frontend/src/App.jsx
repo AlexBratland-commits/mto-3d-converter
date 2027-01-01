@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import * as XLSX from "xlsx";
 import { toStep } from "./services/stepSolids"; // [FASE 6-FIKS]
-import { downloadWorkbook, mtoRow } from "./services/workbookExport";
+import { downloadWorkbook, mtoRow, toCsv } from "./services/workbookExport";
 import { buildUnits } from "./services/units";
 import { insulationSummary } from "./services/insulation";
-import { modelledItems } from "./services/analysis";
+import { modelledItems, openFindings, recheck } from "./services/modelCheck";
+import { approveRow } from "./services/rowEdits";
+import { reviewReasons } from "./services/marks";
 import { applyLengthEdits, routeNotes, staleNotes } from "./services/routePlacement";
 import { clearActiveProject, createProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
 import DrawingUploader from "./components/DrawingUploader";
@@ -28,7 +29,7 @@ import { IconDiff, IconDrawing, IconKey, IconMTO, IconModel, IconPCF, IconUnits 
 // 3D-biblioteket er over halve appen. Det hentes i bakgrunnen etter at siden er vist. [FASE 6-FIKS] 6p
 const Viewer3D = lazy(loadViewer);
 
-const EMPTY_DIAGNOSTICS = { lomIssues: [], extraIssues: [], topologyWarnings: [], ruleWarnings: [], continuityIssues: [], reconciliationStatus: "unknown" };
+const EMPTY_DIAGNOSTICS = { lomIssues: [], extraIssues: [], pipeIssues: [], topologyWarnings: [], ruleWarnings: [], continuityIssues: [], reconciliationStatus: "unknown" };
 const readSetting = (key, fallback) => localStorage.getItem(`mto3d_${key}`) ?? fallback;
 const defaultSettings = () => ({
   model: readSetting("model", "google/gemini-2.5-flash-image"),
@@ -56,6 +57,9 @@ function saveFile(content, name, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// [FASE 6-FIKS] CSV av modellen: felt med enkle verdier, og hva som må kontrolleres.
+const modelRow = (c) => ({ ...Object.fromEntries(Object.entries(c).filter(([k, v]) => !k.startsWith("_") && (v === null || typeof v !== "object"))), lengdekilde: c._lengthSource ?? "", Kontroller: reviewReasons(c).join("; ") });
+
 export default function App() {
   const [view, setView] = useState("drawing");
   const [pages, setPages] = useState([]);
@@ -67,7 +71,15 @@ export default function App() {
   const [asmeOn, setAsmeOn] = useState(true);
   const [insulationOn, setInsulationOn] = useState(true);
   const [showDimensions, setShowDimensions] = useState(false);
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem("mto3d_openrouter_key") || "");
+  // [FASE 6-FIKS] 6z: nøkkelen kan holdes i fanen i stedet for å ligge på maskinen.
+  const [keepKey, setKeepKey] = useState(() => readSetting("keep_key", "true") === "true");
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem("mto3d_openrouter_key") || sessionStorage.getItem("mto3d_openrouter_key") || "");
+  const storeKey = (key, keep) => {
+    setApiKey(key); setKeepKey(keep);
+    localStorage.setItem("mto3d_keep_key", String(keep));
+    (keep ? sessionStorage : localStorage).removeItem("mto3d_openrouter_key");
+    (keep ? localStorage : sessionStorage).setItem("mto3d_openrouter_key", key);
+  };
   const [viewerKey, setViewerKey] = useState(0);
   const [sheetKey, setSheetKey] = useState(0);
   const [diffA, setDiffA] = useState(null);
@@ -90,11 +102,17 @@ export default function App() {
   useEffect(() => { preload(); }, []); // [FASE 6-FIKS] 6p
 
   /* ── Lagring ───────────────────────────────────────────────────── */
+  // [FASE 6-FIKS] 6w: er prosjektet endret i en annen fane, slutter denne fanen å lagre i det.
+  const saveFailed = useCallback((err) => {
+    if (err.name !== "ProjectConflict") { notify("Prosjektet ble ikke lagret. Nettleserens lagringsplass er full.", "bad"); return; }
+    clearActiveProject();
+    window.dispatchEvent(new Event("mto3d-projects-changed"));
+    notify(`${err.message} Det du gjør her, lagres ikke lenger. Trykk «Lagre» for å ta vare på det som et nytt prosjekt, eller åpne prosjektet på nytt.`, "bad");
+  }, [notify]);
   const persist = useCallback((field, value) => {
     if (!getActiveProjectId()) return;
-    try { saveProjectData(field, value); }
-    catch { notify("Prosjektet ble ikke lagret. Nettleserens lagringsplass er full.", "bad"); }
-  }, [notify]);
+    try { saveProjectData(field, value); } catch (err) { saveFailed(err); }
+  }, [saveFailed]);
   useEffect(() => { if (started) persist("mtoComponents", lomRows); }, [started, lomRows, persist]);
   useEffect(() => { persist("pages", pages); }, [pages, persist]);
   useEffect(() => { persist("aiComponents", components); }, [components, persist]);
@@ -103,14 +121,10 @@ export default function App() {
   // [FASE 5-FIKS] En rettet lengde flytter modellen, og kontrollen mot tegningen regnes på nytt.
   const editComponents = (rows) => {
     const moved = applyLengthEdits(components || [], rows);
-    if (!diagnostics.endpoints) {
-      setComponents(moved);
-      if (moved !== rows) setDiagnostics((d) => ({ ...d, drawingNotes: staleNotes(d.drawingNotes) }));
-      return;
-    }
-    const { components: checked, notes } = routeNotes(moved, diagnostics.endpoints, resultLom);
-    setComponents(checked);
-    setDiagnostics((d) => ({ ...d, drawingNotes: notes }));
+    // [FASE 6-FIKS] 6r: hele kontrollen gjøres på nytt, ikke bare den mot koordinatene.
+    const noted = diagnostics.endpoints ? routeNotes(moved, diagnostics.endpoints, resultLom) : { components: moved, notes: moved !== rows ? staleNotes(diagnostics.drawingNotes) : diagnostics.drawingNotes, info: diagnostics.info };
+    setComponents(noted.components);
+    setDiagnostics(recheck(noted.components, { ...diagnostics, drawingNotes: noted.notes, info: noted.info }, resultLom));
   };
 
   // [FASE 5-FIKS] Uten prosjekt blir alt borte når siden lastes på nytt. Da spør nettleseren først.
@@ -125,7 +139,7 @@ export default function App() {
   const changeSetting = (key, value) => {
     setSettings((s) => ({ ...s, [key]: value }));
     localStorage.setItem(`mto3d_${SETTING_STORAGE[key]}`, String(value));
-    saveProjectSetting(key, value);
+    try { saveProjectSetting(key, value); } catch (err) { saveFailed(err); }
   };
 
   const handleProjectChange = (proj, { created = false } = {}) => {
@@ -154,7 +168,9 @@ export default function App() {
     const suggestion = pages[0]?.fileName?.replace(/\.[^.]+$/, "") || "Nytt prosjekt";
     const name = window.prompt("Hva skal prosjektet hete?", suggestion);
     if (name === null) return;
-    const proj = createProject(name.trim() || suggestion);
+    let proj;
+    try { proj = createProject(name.trim() || suggestion); } // [FASE 6-FIKS] 6z
+    catch { notify("Prosjektet ble ikke lagret. Nettleserens lagringsplass er full. Last ned filene du trenger før du lukker siden.", "bad"); return; }
     window.dispatchEvent(new Event("mto3d-projects-changed"));
     handleProjectChange(proj, { created: true });
   };
@@ -180,7 +196,9 @@ export default function App() {
 
   /* ── Eksport ───────────────────────────────────────────────────── */
   const exportXlsx = (list) => { if (!downloadWorkbook({ units: list, rows: lomRows, pages }, "MTO_flow.xlsx")) notify("Ingen data å eksportere ennå.", "warn"); };
-  const csv = (rows) => `\ufeff${XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(rows))}`;
+  // [FASE 6-FIKS] 6v: en fil av modellen skal ikke lastes ned uten at åpne avvik er sett.
+  const findings = useMemo(() => (components ? openFindings(diagnostics, lomRows) : []), [components, diagnostics, lomRows]);
+  const allowed = () => !findings.length || window.confirm(`Modellen har ${findings.length} ${findings.length === 1 ? "åpent punkt" : "åpne punkter"}:\n\n${findings.slice(0, 8).map((f) => `• ${f}`).join("\n")}${findings.length > 8 ? `\n… og ${findings.length - 8} til` : ""}\n\nVil du laste ned filen likevel?`);
   // [FASE 3e] F9: visningen har Y opp, modellen har Z opp.
   const viewComponents = useMemo(() => {
     const view = toView(components || []);
@@ -194,17 +212,19 @@ export default function App() {
   const insulation = useMemo(() => insulationSummary(components || []), [components]);
   // [FASE 6-FIKS] Ekte former. Lokale koordinater, for store tall gir unøyaktig modell i CAD.
   const exportStep = () => {
+    if (!allowed()) return;
     const { text, warnings } = toStep(withPcfData(components, { rows: resultLom }));
     if (!text) { notify("Ingen brukbare koordinater, så det ble ikke laget noen STEP-fil.", "warn"); return; }
     saveFile(new Blob([text], { type: "application/step" }), "MTO_Export.stp");
-    if (warnings.length) notify(`STEP-filen er laget. ${warnings.slice(0, 3).join(" ")}${warnings.length > 3 ? ` Og ${warnings.length - 3} til.` : ""}`, "warn");
+    notify(`STEP-filen er laget. Rørene er massive, uten innvendig hull. ${warnings.slice(0, 3).join(" ")}${warnings.length > 3 ? ` Og ${warnings.length - 3} til.` : ""}`, warnings.length ? "warn" : "ok");
   };
   const exportZip = async () => {
+    if (!allowed()) return;
     const JSZip = await loadZip().then((m) => m.default, () => null);
     if (!JSZip) { notify("Zip-filen kunne ikke lages. Lagre prosjektet og last siden på nytt.", "bad"); return; }
     const zip = new JSZip();
     zip.file("MTO_Export.json", JSON.stringify(components, null, 2));
-    zip.file("MTO_Export.csv", csv(components.map(({ centre: _c, branch_points: _b, ...c }) => c)));
+    zip.file("MTO_Export.csv", toCsv(components.map(modelRow)));
     saveFile(await zip.generateAsync({ type: "blob" }), "MTO_Pipeline_Package.zip");
   };
   const screenshot = () => {
@@ -244,8 +264,9 @@ export default function App() {
             <div className="key-box">
               <label htmlFor="api-key">OpenRouter-nøkkel</label>
               <input id="api-key" ref={keyInput} type="password" autoComplete="off" placeholder="sk-or-v1-…" value={apiKey}
-                onChange={(e) => { const v = e.target.value.trim(); setApiKey(v); localStorage.setItem("mto3d_openrouter_key", v); }} />
-              <p>Lagres bare i denne nettleseren. Trengs ikke for PDF-er med tekst.</p>
+                onChange={(e) => storeKey(e.target.value.trim(), keepKey)} />
+              <label className="check"><input type="checkbox" checked={keepKey} onChange={(e) => storeKey(apiKey, e.target.checked)} /> Husk nøkkelen på denne maskinen</label>
+              <p>Lagres bare i denne nettleseren. Uten avkrysning slettes den når fanen lukkes. Trengs ikke for PDF-er med tekst.</p>
             </div>
           )}
         </div>
@@ -259,7 +280,7 @@ export default function App() {
             <div className="actions">
               {unsaved && !getActiveProjectId() && <button type="button" className="btn" onClick={saveAsProject}>Lagre</button>}
               <LOMTabellUploader apiKey={apiKey} settings={settings} onNeedKey={openKey} onRows={setLomRows} notify={notify} />
-              {lomRows.length > 0 && <button type="button" className="btn" onClick={() => saveFile(csv(lomRows.map(mtoRow)), "MTO.csv", "text/csv")}>CSV</button>}
+              {lomRows.length > 0 && <button type="button" className="btn" onClick={() => saveFile(toCsv(lomRows.map(mtoRow)), "MTO.csv", "text/csv")}>CSV</button>}
               {lomRows.length > 0 && <button type="button" className="btn btn-primary" onClick={() => exportXlsx(units)}>Last ned Excel</button>}
             </div>
           )}
@@ -277,7 +298,7 @@ export default function App() {
           <>
             {reviewRows > 0 && <p className="notice">{reviewRows} av {lomRows.length} rader må kontrolleres mot tegningen før tallene brukes.</p>}
             <ProcessPanel pages={pages} />
-            <EditableTable data={lomRows} enableGrouping onDataChange={setLomRows} />
+            <EditableTable data={lomRows} enableGrouping onDataChange={setLomRows} onApprove={(i) => setLomRows((list) => list.map((r, n) => (n === i ? approveRow(r) : r)))} />
           </>
         ) : (
           <div className="empty">
@@ -314,15 +335,15 @@ export default function App() {
                 asmeOn={asmeOn} onToggleAsme={() => setAsmeOn((p) => !p)} showDimensions={showDimensions} onToggleDimensions={() => setShowDimensions((p) => !p)}
                 onResetView={() => setViewerKey((k) => k + 1)} onSaveScreenshot={screenshot}
                 onSaveProject={saveAsProject}
-                onExportJSON={() => saveFile(JSON.stringify(components, null, 2), "MTO_Export.json", "application/json")}
-                onExportCSV={() => saveFile(csv(components.map(({ centre: _c, branch_points: _b, ...c }) => c)), "MTO_Export.csv", "text/csv")} onExportSTEP={exportStep} onExportZIP={exportZip} />
+                onExportJSON={() => allowed() && saveFile(JSON.stringify(components, null, 2), "MTO_Export.json", "application/json")}
+                onExportCSV={() => allowed() && saveFile(toCsv(components.map(modelRow)), "MTO_Export.csv", "text/csv")} onExportSTEP={exportStep} onExportZIP={exportZip} />
             </div>
             <ValvePanel components={components} onChange={setComponents} />
             <EditableTable data={components} onDataChange={editComponents} />
           </>
         ) : noModel)}
 
-        {view === "pcf" && (components ? <PCFEksport components={pcfComponents} /> : noModel)}
+        {view === "pcf" && (components ? <PCFEksport components={pcfComponents} findings={findings} /> : noModel)}
         {view === "diff" && (
           <>
             <DiffComparison onDataA={setDiffA} onDataB={setDiffB} />

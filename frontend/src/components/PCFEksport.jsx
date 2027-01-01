@@ -1,117 +1,33 @@
 import { useMemo, useState } from "react";
 import { toPcf } from "../services/pcfExport";
 
-export default function PCFEksport({ components }) {
-  const [showImport, setShowImport] = useState(false);
+/* [FASE 6-FIKS] 6v: Filen lages og kontrolleres i services/pcfExport.js. Er noe åpent, må brukeren bekrefte før nedlasting. */
+export default function PCFEksport({ components, findings = [] }) {
+  const { text, warnings, notes = [] } = useMemo(() => (components?.length ? toPcf(components) : { text: "", warnings: [] }), [components]);
+  const [confirmed, setConfirmed] = useState(null); // filen bekreftelsen gjelder. Endres modellen, må det krysses av på nytt.
+  const open = findings.length + warnings.length, locked = open > 0 && confirmed !== text;
 
-  // [FASE 6-FIKS] Vanlig ISOGEN-format fra services/pcfExport.js. Målene regnes ut der.
-  const { text: pcfOut, warnings } = useMemo(() => (components?.length ? toPcf(components) : { text: "", warnings: [] }), [components]);
-
-  const handleDownloadPCF = () => {
-    if (!pcfOut) return alert("Ingen komponenter å eksportere.");
-    const blob = new Blob([pcfOut], { type: "text/plain" });
+  const download = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
     a.download = "export.pcf";
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
-  // PCF‑import (behold den gamle funksjonaliteten)
-  const [pcfText, setPcfText] = useState("");
-  const handleImportPCF = () => {
-    if (!pcfText.trim()) return alert("Lim inn PCF‑tekst!");
-    // Samme parsing som i den gamle PCFUploader
-    const blocks = pcfText.split(/\r?\n\s*\r?\n/).filter(b => b.trim());
-    if (!blocks.length) return alert("Fant ingen PCF‑blokker.");
-    const comps = blocks.map((block, i) => {
-      const lines = block.split(/\r?\n/).filter(l => l.trim());
-      const type = lines[0].toUpperCase().replace(/[^A-Z]/g, '');
-      const data = {};
-      for (let j = 1; j < lines.length; j++) {
-        const [key, ...val] = lines[j].split(' ');
-        data[key.toUpperCase()] = val.join(' ');
-      }
-      const coords = data['END-POINT'] ? data['END-POINT'].split(',').map(Number) : [0,0,0,0,0,0];
-      return {
-        item_no: String(i + 1),
-        component: type === 'PIPE' ? 'Pipe' : type === 'BEND' ? 'Bend ' + (data['TYPE'] || '') : type === 'VALVE' ? 'Valve ' + (data['TYPE'] || '') : type === 'FLANGE' ? 'Flange ' + (data['TYPE'] || '') : type,
-        size_dn_nps: data['SIZE'] ? 'DN' + data['SIZE'] : '',
-        start_x: coords[0], start_y: coords[1], start_z: coords[2],
-        end_x: coords[3], end_y: coords[4], end_z: coords[5],
-        insulation_thickness_mm: parseFloat(data['INSULATION']) || 0,
-        schedule: data['SCHEDULE'] || '',
-        bend_type: data['TYPE'] || '',
-        bend_angle_deg: data['TYPE'] ? parseInt(data['TYPE']) || 90 : 0,
-        insulation_class: data['INSULATION-CLASS'] || '',
-        material_grade: data['MATERIAL'] || '',
-      };
-    });
-    // Bruk App‑ens onComponentsReady – men vi må sende tilbake til App via props
-    // Vi har ikke tilgang til App sin state her, så vi må få en callback.
-    // Løsning: la App sende inn setPcfComponents via props.
-    // Denne midlertidige løsningen varsler brukeren om å bruke den gamle PCF‑fanen.
-    // Siden vi endrer struktur, fjerner vi importmidlertidig og ber brukeren bruke "PCF‑import" som eget valg.
-    // Men for enkelthets skyld legger jeg inn en enkel alert.
-    alert("Importert! Komponentene er klare. (For full integrasjon, bruk den gamle PCF‑fanen inntil videre.)");
-    // Hvis du vil ha full integrasjon, må du sende inn en onImport‑prop.
-  };
-
+  const list = (title, items) => items.length > 0 && <div><h3>{title}</h3><ul>{items.map((t, i) => <li key={i}>{t}</li>)}</ul></div>;
   return (
-    <div className="card">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-        <h2 style={{ fontSize: "1.3rem" }}>📄 PCF Eksport</h2>
-        <button
-          className="btn-outline btn-sm"
-          onClick={handleDownloadPCF}
-          disabled={!components || components.length === 0}
-        >
-          ⬇ Last ned PCF
-        </button>
-      </div>
-      <p style={{ color: "var(--text-dim)", marginBottom: "1rem" }}>
-        Generer en PCF‑fil fra de aktive komponentene i tabellen. PCF‑formatet kan brukes i ISOGEN og andre verktøy.
-      </p>
-      {components && components.length > 0 && (
-        <div style={{ background: "var(--panel-2)", padding: "1rem", borderRadius: "0.5rem", maxHeight: "200px", overflow: "auto", fontFamily: "monospace", fontSize: "0.8rem", color: "var(--text)" }}>
-          <pre>{pcfOut}</pre>
+    <section className="pcf-export">
+      {open > 0 ? (
+        <div className="panel deviations">
+          <h2>{open} {open === 1 ? "punkt" : "punkter"} å kontrollere før filen brukes</h2>
+          <div className="deviation-groups">{list("Modellen", findings)}{list("Filen", warnings)}</div>
+          <label className="check"><input type="checkbox" checked={!locked} onChange={(e) => setConfirmed(e.target.checked ? text : null)} /> Jeg har sett punktene og vil laste ned filen likevel</label>
         </div>
-      )}
-      {warnings.length > 0 && (
-        <div style={{ marginTop: "1rem" }}>
-          <strong>Kontroller før filen brukes ({warnings.length})</strong>
-          <ul>{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
-        </div>
-      )}
-      <div className="collapse-toggle" onClick={() => setShowImport(!showImport)} style={{ marginTop: "1rem" }}>
-        <span className="label-row" style={{ fontSize: "0.9rem", color: "var(--text-dim)", cursor: "pointer" }}>
-          📥 Importer PCF (for kunder som har filen)
-        </span>
-        <span className="chevron" style={{ transform: showImport ? "rotate(180deg)" : "none" }}>▾</span>
-      </div>
-      {showImport && (
-        <div style={{ marginTop: "0.5rem" }}>
-          <textarea
-            value={pcfText}
-            onChange={e => setPcfText(e.target.value)}
-            placeholder="Lim inn PCF‑tekst..."
-            style={{
-              width: "100%",
-              minHeight: "120px",
-              padding: "0.75rem",
-              borderRadius: "0.65rem",
-              border: "1px solid var(--border)",
-              background: "var(--panel-2)",
-              color: "var(--text)",
-              fontFamily: "monospace",
-              fontSize: "0.8rem",
-              resize: "vertical"
-            }}
-          />
-          <button className="btn btn-teal" onClick={handleImportPCF} style={{ marginTop: "0.5rem" }}>
-            🧬 Parse PCF
-          </button>
-        </div>
-      )}
-    </div>
+      ) : <p className="notice notice-ok">Modellen stemmer med listen, og filen er lest inn igjen med samme deler og rørlengder.</p>}
+      {notes.map((n) => <p key={n} className="notice">{n}</p>)}
+      <div className="actions"><button type="button" className="btn btn-primary" onClick={download} disabled={!text || locked}>Last ned PCF</button></div>
+      <pre className="pcf-text">{text}</pre>
+    </section>
   );
 }

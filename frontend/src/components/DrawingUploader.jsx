@@ -151,8 +151,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       const off = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.actual} mm i modellen, ${c.expected} mm i materiallisten.`);
       // [FASE 5-FIKS] Størrelse lest fra etiketten gjelder også når delene telles mot listen.
       const compared = own.map((r) => (r.size_dn_nps ? r : { ...r, size_dn_nps: parsed.find((c) => c.item_no && c.item_no === String(r.item_no))?.size_dn_nps || r.size_dn_nps }));
-      const { components, diagnostics } = analyzePcf(parsed, [], compared);
-      diagnostics.drawingNotes = [...warnings, ...off];
+      const { components, diagnostics } = analyzePcf(parsed, [], compared, [...warnings, ...off]); // [FASE 6-FIKS] 6r
       Object.assign(diagnostics, { pageKey: active.key, builtAt: Date.now() }); // [FASE 6-FIKS] siden modellen er bygget fra
       if (active.coordinates?.length && originKey === "local") diagnostics.origin = origin; // [FASE 6-FIKS] ekte koordinater i PCF
       onResult(withInsulation(components, lomRows, active, pages), diagnostics, compared);

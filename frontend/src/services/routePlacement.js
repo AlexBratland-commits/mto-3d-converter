@@ -1,11 +1,14 @@
 import { checkCuts } from "./cutCheck.js";
 import { equalFlange, flangeJoints, listedGaskets } from "./flanges.js";
-import { estimateComponentLength, getVector, parseBendParts, resolveParent } from "./geometryEngine.js";
-import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils.js";
+import { estimateComponentLength, getVector, largestDN, normalizeDirKey, parseBendParts, resolveParent } from "./geometryEngine.js";
+import { placeMark } from "./marks.js";
+import { canonicalSizeKey } from "./parseUtils.js";
 
 /* [FASE 5-FIKS] Plasserer AI-ruten med målene som er lest fra tegningen. */
 const THIN = new Set(["Flange", "Spectacle Blind", "Drip Ring"]);
 const IN_LINE = new Set(["Valve", "Reducer", "Nipple", ...THIN]);
+// [FASE 6-FIKS] 6u: disse har aldri egen lengde langs røret. Alt annet som er målt, tar plass.
+const NO_LENGTH = new Set(["Support", "DeckPenetration", "Weldlet", "Bend", "Instrument"]);
 export const TOLERANCE_MM = 30; // pakninger og avrunding
 const dirOf = (c) => String(c.direction || "").trim().toUpperCase();
 const isMark = (c) => ["Support", "DeckPenetration"].includes(c?.component); // [FASE 6-FIKS] gjennomføringer måles som støtter
@@ -119,8 +122,7 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   const advance = new Map();
   byId.forEach((c, id) => {
     if (c.component === "Pipe") advance.set(id, Number(c.length_mm) || 0);
-    else if (IN_LINE.has(c.component) && isRead(c)) advance.set(id, Number(c.length_mm));
-    else if (c.component === "Tee" && isRead(c)) advance.set(id, Number(c.length_mm));
+    else if (!NO_LENGTH.has(c.component) && isRead(c)) advance.set(id, Number(c.length_mm));
     else advance.set(id, 0);
     if (c.component === "Weldlet" || (c.component === "Tee" && !isRead(c))) Object.assign(c, { length_mm: null, _lengthSource: "marker" });
   });
@@ -140,7 +142,8 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   const up = (id) => { const p = parentOf(byId.get(id)); return p && children.get(p).length === 1 ? p : null; };
   byId.forEach((c, id) => {
     if (!IN_LINE.has(c.component) || isRead(c)) return;
-    const size = estimateComponentLength(c.component, parsePrimaryDN(c.size_dn_nps) || 100);
+    const std = c._standard, size = std?.mm ?? estimateComponentLength(c.component, largestDN(c.size_dn_nps)); // [FASE 6-FIKS] 6t
+    const told = (x) => (c._reducerSplit_mm ? flag(x, `Målet gjelder overgang og flens sammen. Overgangen er satt til ${c._reducerSplit_mm} mm etter ASME B16.9, og flensen er resten`) : x);
     // [FASE 6-FIKS] Like flenser på tegningen er lest. Da er lengden kjent, og røret ved siden av gir plass.
     const equal = c._flange_mm || equalFlange(items, c, isRead), near = [search(c, only), search(c, up)].filter((h) => h && advance.get(h) - equal >= 1);
     const pipeHost = equal && (near.find((h) => byId.get(h).component === "Pipe") || near.find((h) => byId.get(h).component !== "Valve"));
@@ -148,11 +151,19 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
       advance.set(id, equal);
       advance.set(pipeHost, advance.get(pipeHost) - equal);
       if (pipeHost === search(c, up)) byId.get(pipeHost)._innerFlange_mm = (byId.get(pipeHost)._innerFlange_mm || 0) + equal;
-      byId.set(id, { ...c, length_mm: equal, _lengthSource: "equal_flange", _flangeHost: pipeHost });
+      byId.set(id, { ...told(c), length_mm: equal, _lengthSource: "equal_flange", _flangeHost: pipeHost });
       return;
     }
-    if (equal && c.component === "Flange") { advance.set(id, equal); byId.set(id, { ...c, length_mm: equal, _lengthSource: "equal_flange" }); return; }
+    if (equal && c.component === "Flange") { advance.set(id, equal); byId.set(id, { ...told(c), length_mm: equal, _lengthSource: "equal_flange" }); return; }
+    // [FASE 6-FIKS] 6t: finnes ikke målet i tabellen, er lengden ukjent. Den skal ikke regnes om fra en annen størrelse.
+    if (size === null) {
+      // Ligger den inne i målet til naboen, stemmer totalen likevel.
+      const inner = THIN.has(c.component) && byId.get(parentOf(c))?.component !== "Bend" && (search(c, up) || search(c, only));
+      byId.set(id, { ...flag(c, "Lengden er ikke lest, og det finnes ikke standardmål for denne størrelsen. Delen har ingen lengde i modellen"), length_mm: null, ...(inner ? {} : { _estimatedLength: true }) });
+      return;
+    }
     advance.set(id, size);
+    byId.set(id, { ...c, length_mm: size, _lengthSource: "ASME_estimate" });
     // Rett etter et bend finnes det alltid et mål fra hjørnet. Er det ikke lest, må det synes.
     if (THIN.has(c.component) && byId.get(parentOf(c))?.component !== "Bend") {
       const fits = (h) => h && advance.get(h) - size >= Number(byId.get(h).length_mm) / 2;
@@ -163,13 +174,15 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
         advance.set(host, advance.get(host) - size);
         // Målet slutter etter flensen. Koordinatkontrollen må bruke enden av hele målet.
         if (host === before) byId.get(host)._innerFlange_mm = (byId.get(host)._innerFlange_mm || 0) + size;
-        byId.set(id, { ...byId.get(id), _flangeHost: host });
+        // [FASE 6-FIKS] 6t: målet for riktig klasse meldes samlet. Et anslag uten klasse meldes på raden.
+        const own = { ...byId.get(id), _flangeHost: host };
+        byId.set(id, std && !std.more ? { ...own, _fromStandard: true } : flag(own, std ? `Flensen er satt til standardmålet ${size} mm (B16.5 CL${std.cls}). Høyden på tetningsflaten kommer i tillegg` : `Lengden på delen er ikke lest. Modellen bruker et anslag på ${size} mm. Totalmålet er riktig, men skillet mot naboen er usikkert`));
         return;
       }
     }
     // [FASE 6-FIKS] Blindflensen ytterst har sjelden mål på tegningen. Den flytter ingenting, så AI trenger ikke se på nytt.
-    if (c.component === "Flange" && !children.get(id).length && byId.get(parentOf(c))?.component === "Flange") { byId.set(id, flag(c, `Tykkelsen på den ytterste flensen er ikke oppgitt. Modellen viser ${size} mm`)); return; }
-    byId.set(id, { ...flag(c, `Lengden er ikke lest fra tegningen. Modellen bruker standardmålet ${size} mm`), _estimatedLength: true });
+    if (c.component === "Flange" && !children.get(id).length && byId.get(parentOf(c))?.component === "Flange") { byId.set(id, flag(byId.get(id), `Tykkelsen på den ytterste flensen er ikke oppgitt. Modellen viser ${size} mm`)); return; }
+    byId.set(id, { ...flag(byId.get(id), `Lengden er ikke lest fra tegningen. Modellen bruker standardmålet ${size} mm`), _estimatedLength: true });
   });
 
   // [FASE 5-FIKS] En støtte rett på et rør uten eget mål havner på enden av røret. Det er ikke lest.
@@ -177,10 +190,15 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
   // Et rør AI har lest, har kilden AI_vision eller ingen. Utregnede mål har egen kilde og teller ikke.
   const measured = (c, dir) => c?.component === "Pipe" && [undefined, null, "AI_vision"].includes(c._lengthSource) && Number(c.length_mm) > 10 && c.direction === dir;
   items.forEach((s) => {
-    if (!isMark(s) || Number(s.offset_mm) > 0) return;
+    if (!isMark(s)) return;
     const direct = byId.get(parentOf(s));
     let host = direct;
     for (let n = 0; isMark(host) && n < items.length; n++) host = byId.get(parentOf(host));
+    if (Number(s.offset_mm) > 0) {
+      // [FASE 6-FIKS] 6z: et skrått rør deles ikke ved støtten, så den står i enden til den er plassert for hånd.
+      if (host?._skew && !s._measured) byId.set(String(s.id), { ...flag(byId.get(String(s.id)), `${s.component === "Support" ? "Støtten" : "Gjennomføringen"} står ${Math.round(s.offset_mm)} mm ut på et skrått rør. Plassen må settes for hånd`), _unplaced: true });
+      return;
+    }
     const between = direct === host && measured(host, host?.direction) && children.get(String(s.id)).some((k) => measured(byId.get(k), host.direction));
     const lost = (host?.component === "Pipe" && Number(host.length_mm) > 0) || (host?.component === "Bend" && s.component === "DeckPenetration");
     if (lost && !between) byId.set(String(s.id), { ...flag(byId.get(String(s.id)), `Målet fram til ${s.component === "Support" ? "støtten" : "gjennomføringen"} er ikke lest, så plasseringen er usikker`), _unplaced: true });
@@ -202,7 +220,7 @@ export function placeRoute(observed, origin = { x: 0, y: 0, z: 0 }) {
       const gasket = getVector(c.direction)?.map((v) => v * (c._gasket_mm || 0)); // [FASE 6-FIKS] åpning til pakningen
       const at = gasket ? before.map((v, i) => Math.round((v + gasket[i]) * 1000) / 1000) : before;
       const turn = c.component === "Bend" ? parseBendParts(c.direction) : null;
-      let vec = getVector(c.direction) || getVector(dir) || [0, 0, 0];
+      let vec = c._noDirection ? [0, 0, 0] : getVector(c.direction) || getVector(dir) || [0, 0, 0]; // [FASE 6-FIKS] 6u
       if (!vec[2]) vec = [vec[0], vec[1], slopeOf(c)];
       if (c._skew) { const size = Math.hypot(...c._skew); vec = c._skew.map((v) => v / size); }
       const step = c._skew && advance.get(id) === Number(c.length_mm) ? Math.hypot(...c._skew) : advance.get(id);
@@ -286,6 +304,7 @@ export function checkEndpoints(components, endpoints) {
   const readList = (wrong) => wrong.filter(([, , r]) => r.length).map(([, n, r]) => `${n.join("–")} ${r.slice(-8).join(", ")}`).join("; ");
   // [FASE 6-FIKS] Er flere ender like mye feil, er det samme feil. Da er én melding nok.
   const alike = (a, b) => a.length > 0 && a.length === b.length && a.every(([v, n], i) => n.join() === b[i][1].join() && Math.abs(v - b[i][0]) <= 5);
+  const residual = Math.max(0, ...rest.flatMap((k) => offset(k).filter(Number.isFinite).map(Math.abs)).filter((v) => v <= TOLERANCE_MM)); // [FASE 6-FIKS] 6z
   const notes = checks.flatMap(({ c, wrong }, at) => {
     const first = checks.findIndex((x) => alike(x.wrong, wrong));
     const more = wrong.length ? checks.filter((x, i) => i > at && alike(wrong, x.wrong)).length : 0;
@@ -293,7 +312,7 @@ export function checkEndpoints(components, endpoints) {
     if (wrong.length) hints.push(`Enden ved del ${c.id} (${c.component} ${c.size_dn_nps}) stemmer ikke med koordinatene i retning ${wrong.map(([, n]) => n.join("–")).join(" og ")}. ${where ? `Feilen ligger trolig ${where}, for endene før det stemmer. ` : ""}Se på alle mål i den retningen fram til enden.${lengths ? ` Lest på strekket: ${lengths}. Er det flere tall langs det samme røret, også små, eller står et av dem på feil side av et hjørne?` : ""}`);
     return wrong.length && first === at ? [`Enden ved ${c.component} ${c.size_dn_nps}${more ? ` og ${more === 1 ? "en ende" : `${more} ender`} til` : ""} skal ligge ${wrong.map(([v, n]) => `${Math.abs(v)} mm lenger ${v > 0 ? n[0] : n[1]}`).join(" og ")} ifølge koordinatene på tegningen. Et mål eller et fall mangler, eller er lest feil.${where ? ` Se på målene ${where}.` : ""}${lengths ? ` Lest på strekket: ${lengths}.` : ""}`] : [];
   });
-  return { checked: rest.length, notes, hints };
+  return { checked: rest.length, notes, hints, residual };
 }
 
 const AXES = ["x", "y", "z"];
@@ -318,6 +337,10 @@ export function checkStructure(components, rows = []) {
   const open = components.filter((c) => c.component === "Tee" && !isBranched(c));
   open.forEach((c) => { reasons.set(c, NO_BRANCH); hints.push(`Grenen ut fra ${name(c)} mangler. Følg den helt ut og les målet.`); });
   if (open.length) notes.push(`${open.length} T-stykke${open.length === 1 ? "" : "r"} mangler gren i modellen.`);
+
+  // [FASE 6-FIKS] 6u: to startpunkter er to løp uten kjent avstand. AI får spørsmålet, koden kobler dem ikke.
+  const roots = components.filter((c) => !isMark(c) && !byId.has(String(resolveParent(c.connects_from, byId) ?? "")));
+  if (roots.length > 1) hints.push(`Ruten har ${roots.length} starter: ${roots.map(name).join(", ")}. Bare én del kan ha "connects_from": "START". Følg tegningen og finn hvilken del de andre henger på.`);
 
   const points = components.filter((c) => ["Tee", "Weldlet"].includes(c.component) && Number.isFinite(c.start_x));
   let pairs = 0;
@@ -381,7 +404,8 @@ function provenPipes(components, endpoints) {
 export function cutFindings(components, endpoints, rows) {
   const proof = checkEndpoints(components, endpoints), found = checkCuts(components, rows);
   const proven = proof.checked && !proof.notes.length ? provenPipes(components, endpoints) : new Set();
-  return { ...found, bad: found.bad.filter((r) => !(r.allowance && r.pipes.every((p) => proven.has(String(p.id))))) };
+  const open = (r) => !r.pipes.every((p) => proven.has(String(p.id)));
+  return { ...found, bad: found.bad.filter((r) => !r.allowance || open(r)), extra: found.extra.filter(open) };
 }
 
 export const cutHints = ({ trusted, bad, left }) => [
@@ -401,9 +425,19 @@ export function routeNotes(all, endpoints, rows = []) {
   const legs = count((c) => c._missingLeg), guessed = count((c) => c._estimatedLength);
   const computed = count((c) => c._lengthSource === "coordinates" && c.component === "Pipe"), flanges = count((c) => c._lengthSource === "coordinates" && c.component === "Flange"), turned = count((c) => c._computedSkew);
   const loose = count((c) => c._unplaced && c.component === "Support"), decks = count((c) => c._unplaced && c.component === "DeckPenetration");
+  // [FASE 6-FIKS] 6t, 6y: det som er satt etter standard, og det kapplengdene ikke kunne bekrefte.
+  const standard = components.filter((c) => c._fromStandard), over = cuts.trusted ? cuts.over : [], extra = cuts.trusted ? cuts.extra : [];
+  const list = (runs) => [...new Set(runs.map((r) => `DN${r.dn} ${Math.round(r.cut)} mm`))].join(", ");
+  const info = [
+    ...(standard.length ? [`${standard.length} ${standard.length === 1 ? "flens har" : "flenser har"} lengde fra standarden (ASME B16.5), fordi målet ikke er lest: ${[...new Set(standard.map((c) => `${c.size_dn_nps} CL${c._standard.cls} ${c.length_mm} mm`))].join(", ")}. Totalmålet påvirkes ikke.`] : []),
+    ...(ends.residual > 5 ? [`Største avvik mot koordinatene på tegningen er ${ends.residual} mm. Grensen for varsel er ${TOLERANCE_MM} mm.`] : []),
+    ...(cuts.weak ? [`Bare ${cuts.matched} av ${cuts.total} rette strekk passer med kapplengdene i materiallisten. Listen kunne derfor ikke brukes til å kontrollere målene.`] : []),
+  ];
   const blank = count((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0));
-  return { components, notes: [
+  return { components, info, notes: [
     ...ends.notes,
+    ...(over.length ? [`Modellen har flere like rør enn materiallisten: ${over.length} strekk deler på for få kapplengder (${list(over)}). Et rør kan være lest to ganger.`] : []),
+    ...(extra.length ? [`${extra.length} rette strekk passer bare med kapplengdene når det legges til 50–200 mm (${list(extra)}). Det er vanlig ved feltsveis, men kan også være et feillest mål.`] : []),
     ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []),
     ...(computed ? [`${computed} rørlengde${computed === 1 ? "" : "r"} er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Se radene merket i tabellen.`] : []),
     ...(flanges ? ["Lengden på en flens er regnet ut fra koordinatene på tegningen, fordi målet ikke ble lest. Se raden merket i tabellen."] : []),
@@ -419,38 +453,121 @@ export function routeNotes(all, endpoints, rows = []) {
   ] };
 }
 
-const MOVABLE = new Set(["Pipe", "Valve", "Reducer", "Nipple", ...THIN]);
 const shift = (c, by, keys) => ({ ...c, ...Object.fromEntries(keys.flatMap((k) => AXES.map((a, i) => [`${k}_${a}`, Math.round((Number(c[`${k}_${a}`]) + by[i]) * 1000) / 1000]))) });
 export const move = (c, by) => {
   const point = (p) => (Array.isArray(p) ? p.map((v, i) => v + by[i]) : p && Number.isFinite(p.x) ? { ...p, x: p.x + by[0], y: p.y + by[1], z: p.z + by[2] } : p);
   return { ...shift(c, by, ["start", "end"]), ...(c.centre ? { centre: point(c.centre) } : {}), ...(c.branch_points ? { branch_points: c.branch_points.map(point) } : {}) };
 };
 
-/** [FASE 5-FIKS] Mennesket rettet en lengde i tabellen: enden av delen og alt etter den flyttes like mye. */
+const numberIn = (v) => Number(String(v ?? "").replace(/\s/g, "").replace(",", ".") || NaN);
+const spanOf = (c) => AXES.map((a) => Number(c[`end_${a}`]) - Number(c[`start_${a}`]));
+const at = (c, k) => AXES.map((a) => Number(c[`${k}_${a}`]));
+const apart = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
+const setPoint = (c, k, p) => ({ ...c, ...Object.fromEntries(AXES.map((a, i) => [`${k}_${a}`, Math.round(p[i] * 1000) / 1000])) });
+const measuredByHand = (c, mm) => {
+  const { _estimatedLength: _e, _missingLeg: _m, _needsLengthReview: _n, _suspiciousLength: _s, _missingLength: _g, _fromStandard: _f, ...rest } = c;
+  const reasons = (c._reviewReasons || []).filter((r) => !/lengde|mål/i.test(r));
+  return { ...rest, length_mm: mm, dimension_text: null, _lengthSource: "manual", _reviewReasons: reasons, _needsReview: reasons.length > 0 };
+};
+
+/** [FASE 6-FIKS] 6s: En rad mennesket har lagt til får plass fra lengden, retningen og delen den henger på. */
+function placeNewRow(row, all) {
+  const a = at(row, "start"), span = Math.hypot(...spanOf(row)), to = numberIn(row.length_mm), { _isNew: _w, ...own } = row;
+  if (!a.every(Number.isFinite)) return own;
+  const touching = all.find((c) => c !== row && Number.isFinite(Number(c.end_x)) && apart(at(c, "end"), a) <= 1);
+  const linked = all.find((c) => c !== row && String(c.id) === String(own.connects_from));
+  const c = touching && !(linked && apart(at(linked, "end"), a) <= 1) ? { ...own, connects_from: String(touching.id) } : own;
+  if (NO_LENGTH.has(c.component)) return { ...setPoint(c, "end", a), length_mm: null };
+  if (span > 0.5) return to > 0 && Math.abs(to - span) > 1 ? flag({ ...c, length_mm: Math.round(span * 10) / 10 }, `Lengden ${to} mm og koordinatene i raden stemmer ikke`) : measuredByHand(c, Math.round(span * 10) / 10);
+  const vec = getVector(c.direction);
+  if (to > 0 && vec) return setPoint(measuredByHand(c, to), "end", a.map((v, i) => v + vec[i] * to));
+  return { ...c, ...(to > 0 ? flag(c, "Retningen mangler, så delen er ikke plassert") : {}), _needsLengthReview: true };
+}
+
+/** [FASE 5-FIKS] Mennesket rettet tabellen: enden av delen og alt etter den flyttes like mye. [FASE 6-FIKS] 6s */
 export function applyLengthEdits(before, after) {
   const old = new Map(before.map((c) => [String(c.id), c]));
-  let out = after;
+  const same = (row, was, k) => AXES.every((a) => Number(row[`${k}_${a}`]) === Number(was[`${k}_${a}`]));
+  const typedRows = new Map(after.map((c) => [String(c.id), c]));
+  let out = after, moved = false;
+  const change = (id, fn) => { out = out.map((c) => (String(c.id) === String(id) ? fn(c) : c)); };
+  after.filter((r) => r._isNew).forEach((r) => { change(r.id, (c) => placeNewRow(c, out)); });
   after.forEach((row) => {
     const was = old.get(String(row.id));
-    const from = Number(was?.length_mm) || 0, to = Number(String(row.length_mm ?? "").replace(",", "."));
-    if (!was || row.id === undefined || !MOVABLE.has(row.component) || !(to > 0) || to === from) return;
-    if (["start", "end"].some((k) => AXES.some((a) => Number(row[`${k}_${a}`]) !== Number(was[`${k}_${a}`])))) return;
-    const run = AXES.map((a) => was[`end_${a}`] - was[`start_${a}`]), size = Math.hypot(...run);
-    const vec = size > 0 ? run.map((v) => v / size) : getVector(row.direction);
-    if (!vec) return;
-    const by = vec.map((v) => v * (to - from));
+    if (!was || row.id === undefined) return;
+    const from = Number(was.length_mm) || 0, to = numberIn(row.length_mm);
+    const resized = to > 0 && to !== from, run = spanOf(was), size = Math.hypot(...run);
+    if (NO_LENGTH.has(row.component) || (row.component === "Tee" && !(size > 0))) {
+      if (!same(row, was, "start") && !(size > 0)) change(row.id, (c) => setPoint(c, "end", at(c, "start")));
+      if (resized) change(row.id, (c) => flag({ ...c, length_mm: was.length_mm ?? null }, `Lengden ${to} mm ble ikke brukt. ${c.component} er et punkt i modellen, så rett røret ved siden av`));
+      return;
+    }
+    if (!same(row, was, "start") || !same(row, was, "end")) {
+      // Koordinatene er skrevet inn. De gjelder, og lengden følger dem.
+      const span = Math.round(Math.hypot(...spanOf(row)) * 10) / 10;
+      if (Number.isFinite(span)) change(row.id, (c) => (resized && Math.abs(to - span) > 1 ? flag({ ...c, length_mm: span }, `Lengden ${to} mm og koordinatene i raden stemmer ikke`) : { ...measuredByHand(c, span || null) }));
+      moved = true;
+      if (!Number.isFinite(span) || (resized && Math.abs(to - span) > 1)) return; // motstridende tall flytter ikke resten
+      // Det som henger på enden, følger med. Rader mennesket selv har gitt koordinater, blir stående.
+      const by = at(row, "end").map((v, i) => v - at(was, "end")[i]), byId = new Map(out.map((c) => [String(c.id), c]));
+      const typed = (c) => { const x = old.get(String(c.id)), y = typedRows.get(String(c.id)); return !x || (y && (!same(y, x, "start") || !same(y, x, "end"))); };
+      const later = new Set();
+      for (let grown = by.some((v) => Math.abs(v) > 0.001); grown;) {
+        grown = false;
+        out.forEach((c) => {
+          const id = String(c.id), p = String(resolveParent(c.connects_from, byId) ?? "");
+          if (id === String(row.id) || later.has(id) || typed(c) || !(later.has(p) || (p === String(row.id) && apart(at(c, "start"), at(was, "end")) <= 1))) return;
+          later.add(id); grown = true;
+        });
+      }
+      out = out.map((c) => (later.has(String(c.id)) ? move(c, by) : c));
+      return;
+    }
+    const turned = normalizeDirKey(row.direction) !== normalizeDirKey(was.direction) && getVector(row.direction);
+    if (!resized && !turned) return;
+    const vec = turned || (size > 0 ? run.map((v) => v / size) : getVector(row.direction));
+    if (!vec) { change(row.id, (c) => flag(c, "Retningen mangler, så delen er ikke plassert")); return; }
+    const by = vec.map((v, i) => v * (size + (resized ? to - from : 0)) - run[i]);
     const byId = new Map(out.map((c) => [String(c.id), c]));
+    const parentId = (c) => String(resolveParent(c.connects_from, byId) ?? "");
+    moved = true;
+
+    // Flensen ligger inne i målet til naboen. Da flyttes bare skillet mellom dem.
+    const host = resized && !turned ? byId.get(String(was._flangeHost ?? "")) : null;
+    if (host) {
+      const chain = (a, b) => { const list = []; for (let c = byId.get(parentId(a)); c && list.length < out.length; c = byId.get(parentId(c))) { if (c === b) return list; list.push(c); } return null; };
+      const self = byId.get(String(row.id)), up = chain(self, host), down = up ? null : chain(host, self);
+      if ((up || down) && Math.hypot(...spanOf(host)) - (to - from) >= 1) {
+        const between = new Set((up || down).map((c) => String(c.id))), back = by.map((v) => -v);
+        out = out.map((c) => {
+          const id = String(c.id);
+          if (id === String(row.id)) return measuredByHand(shift(c, up ? back : by, [up ? "start" : "end"]), to);
+          if (c === host) return { ...shift(c, up ? back : by, [up ? "end" : "start"]), ...(up ? { _innerFlange_mm: (Number(c._innerFlange_mm) || 0) + to - from } : {}) };
+          return between.has(id) ? move(c, up ? back : by) : c;
+        });
+        return;
+      }
+    }
+
+    // En støtte midt på røret står der den er målt. Bare det som henger på enden flyttes.
+    const inside = (c) => isMark(c) && size > 1 && apart(at(c, "start"), at(was, "end")) > 1 && apart(at(c, "start"), at(was, "start")) <= size;
     const later = new Set([String(row.id)]);
     for (let grown = true; grown;) {
       grown = false;
-      out.forEach((c) => { const id = String(c.id); if (!later.has(id) && later.has(String(resolveParent(c.connects_from, byId) ?? ""))) { later.add(id); grown = true; } });
+      out.forEach((c) => { const id = String(c.id), p = parentId(c); if (!later.has(id) && later.has(p) && !(p === String(row.id) && inside(c))) { later.add(id); grown = true; } });
     }
     out = out.map((c) => {
-      if (String(c.id) !== String(row.id)) return later.has(String(c.id)) ? move(c, by) : c;
-      const reasons = (c._reviewReasons || []).filter((r) => !/lengde|mål/i.test(r));
-      const { _estimatedLength: _e, _missingLeg: _m, _needsLengthReview: _n, _suspiciousLength: _s, _missingLength: _g, ...rest } = shift(c, by, ["end"]);
-      return { ...rest, length_mm: to, dimension_text: null, _lengthSource: "manual", _reviewReasons: reasons, _needsReview: reasons.length > 0 };
+      if (String(c.id) !== String(row.id)) {
+        if (later.has(String(c.id))) return move(c, by);
+        return parentId(c) === String(row.id) && inside(c) && !c._placedFrom ? flag(c, "Røret er rettet. Kontroller plassen på dette punktet") : c;
+      }
+      const next = shift(c, by, ["end"]);
+      return resized ? measuredByHand(next, to) : { ...next, _reviewReasons: (c._reviewReasons || []).filter((r) => !/^Retningen/.test(r)), _needsReview: (c._reviewReasons || []).some((r) => !/^Retningen/.test(r)) };
     });
+  });
+  // Merker som er plassert for hånd, beholder målet sitt fra den enden de ble målt fra.
+  if (moved) out.filter((c) => c._placedFrom).forEach(({ id, _placedFrom: { mm, from } }) => {
+    out = placeMark(out, id, mm, from) || out.map((c) => (c.id === id ? { ...flag(c, `Målet ${mm} mm får ikke plass på røret lenger`), _unplaced: true } : c));
   });
   return out;
 }

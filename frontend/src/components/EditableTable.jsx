@@ -2,13 +2,7 @@ import { ocrKey } from "../services/ocrCheck";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { getPipeDimensions } from "../services/parseUtils";
 import { reviewReasons as reasons, isGuess } from "../services/marks"; // [FASE 6-FIKS]
-
-// Hjelpefunksjon for å finne retning på ny rad
-const DIRECTION_VECTORS = {
-  "N": [0, 1, 0], "NE": [0.707, 0.707, 0], "E": [1, 0, 0], "SE": [0.707, -0.707, 0],
-  "S": [0, -1, 0], "SW": [-0.707, -0.707, 0], "W": [-1, 0, 0], "NW": [-0.707, 0.707, 0],
-  "UP": [0, 0, 1], "DOWN": [0, 0, -1]
-};
+import { afterListEdit, newModelRow } from "../services/rowEdits"; // [FASE 6-FIKS] 6s
 
 // Hjelpefunksjon for å beregne lengde ut fra koordinater
 const calculateLength = (comp) => {
@@ -19,7 +13,7 @@ const calculateLength = (comp) => {
   return isNaN(len) ? null : Math.round(len);
 };
 
-export default function EditableTable({ data, onDataChange, enableGrouping = false }) {
+export default function EditableTable({ data, onDataChange, enableGrouping = false, onApprove = null }) {
   const [editMode, setEditMode] = useState(false);
   const [editedData, setEditedData] = useState([]);
   // [BUGFIX] Siste `data`-referanse vi har synkronisert editedData fra. Brukes i stedet for
@@ -58,7 +52,7 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
         const q = parseFloat(comp.quantity);
         if (!isNaN(q)) {
           const key = `explicit_${index}`;
-          groups[key] = { ...comp, quantity: q };
+          groups[key] = { ...comp, quantity: q, _row: index }; // [FASE 6-FIKS] 6x
           orderedKeys.push(key);
           return;
         }
@@ -71,7 +65,7 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
         : `${comp.component}_${comp.size_dn_nps}_${comp.schedule}_${comp.insulation_thickness_mm || 0}`;
       
       if (!groups[key]) {
-        groups[key] = { ...comp, quantity: 1, calc_length: length };
+        groups[key] = { ...comp, quantity: 1, calc_length: length, _row: index };
         orderedKeys.push(key);
       } else {
         groups[key].quantity += 1;
@@ -88,7 +82,11 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
   };
 
   const saveChanges = () => {
-    onDataChange(editedData);
+    // [FASE 6-FIKS] 6s: et felt som er rettet, er også besvart. Modellradene regnes på nytt i App.
+    onDataChange(editedData.map(({ _edited, ...row }) => {
+      const fields = Object.keys(_edited || {}).filter((f) => String(_edited[f] ?? "") !== String(row[f] ?? ""));
+      return hasCoords || !fields.length ? row : afterListEdit(row, fields);
+    }));
     setEditMode(false);
   };
 
@@ -99,7 +97,8 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
 
   const updateCell = (rowIndex, field, value) => {
     const updated = [...editedData];
-    updated[rowIndex] = { ...updated[rowIndex], [field]: value };
+    const row = updated[rowIndex];
+    updated[rowIndex] = { ...row, [field]: value, _edited: { ...row._edited, ...(field in (row._edited || {}) ? {} : { [field]: row[field] }) } };
     setEditedData(updated);
   };
 
@@ -112,44 +111,9 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
 
   const addComponentRow = () => {
     const baseData = editMode ? editedData : (data || []);
-    const lastItem = baseData.length > 0 ? baseData[baseData.length - 1] : {
-      end_x: 0, end_y: 0, end_z: 0, size_dn_nps: "DN80", schedule: "40", direction: "N"
-    };
-
     const nextItemNo = baseData.length > 0 ? Math.max(...baseData.map((item) => Number(item.item_no) || 0)) + 1 : 1;
-    
-    const startX = lastItem.end_x ?? 0;
-    const startY = lastItem.end_y ?? 0;
-    const startZ = lastItem.end_z ?? 0;
-
-    const dir = lastItem.direction || "N";
-    const vec = DIRECTION_VECTORS[dir] || [0, 1, 0];
-    const length = 50;
-    const endX = startX + vec[0] * length;
-    const endY = startY + vec[1] * length;
-    const endZ = startZ + vec[2] * length;
-
-    const newRow = {
-      item_no: nextItemNo,
-      component: "Pipe",
-      size_dn_nps: lastItem.size_dn_nps || "DN80",
-      direction: dir,
-      start_x: startX,
-      start_y: startY,
-      start_z: startZ,
-      end_x: endX,
-      end_y: endY,
-      end_z: endZ,
-      insulation_thickness_mm: 0,
-      schedule: lastItem.schedule || "40"
-    };
-
-    // [FASE 3-FIKS] F7: en MTO-rad har ingen koordinater. Nye rader der starter tomme,
-    // ikke med DN80/SCH40 og 50 mm.
-    if (!hasCoords) {
-      ["start_x", "start_y", "start_z", "end_x", "end_y", "end_z", "direction", "insulation_thickness_mm"].forEach((k) => delete newRow[k]);
-      Object.assign(newRow, { component: "", size_dn_nps: "", schedule: "", quantity: null, length_mm: null });
-    }
+    // [FASE 3-FIKS] F7: en MTO-rad har ingen koordinater og starter tom. [FASE 6-FIKS] 6s: en modellrad får id og kobling.
+    const newRow = hasCoords ? newModelRow(baseData) : { item_no: nextItemNo, component: "", size_dn_nps: "", schedule: "", quantity: null, length_mm: null };
 
     if (editMode) {
       setEditedData([...editedData, newRow]);
@@ -236,9 +200,10 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
                       : why.length ? <span className="review" title={why.join("\n")}>{why[0]}{why.length > 1 && ` +${why.length - 1}`}</span>
                         : r._approved ? <span className="tag tag-ok" title="Du har kontrollert raden mot tegningen">Godkjent av deg</span>
                         : r._weightCheck ? <span className="tag tag-ok" title="Lengden stemmer med oppgitt vekt, OD og godstykkelse">Kontrollert</span>
-                          : r._cutOk ? <span className="tag tag-ok" title="Målet passer med kapplengden i materiallisten, når bend og T-stykker er trukket fra">Kontrollert</span>
+                          : r._cutOk ? <span className="tag tag-ok" title="Målet passer med en kapplengde i materiallisten, når bend og T-stykker er trukket fra">Lengden finnes i listen</span>
                           : r._ocrKey && r._ocrKey === ocrKey(r) ? <span className="tag tag-ok" title="OCR og AI leste samme antall og størrelse, uavhengig av hverandre">Kontrollert</span>
                           : r._doubleRead ? <span className="tag" title="AI leste det samme to ganger. Det er ikke en kontroll mot tegningen.">Lest likt</span> : null}
+                    {!editMode && why.length > 0 && onApprove && r._row !== undefined && <button type="button" className="btn btn-small approve" title="Raden er sammenlignet med tegningen. Lengden er total for raden." onClick={() => onApprove(r._row)}>Stemmer</button>}
                   </td>
                 </tr>
               );

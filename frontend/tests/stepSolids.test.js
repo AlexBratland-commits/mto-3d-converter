@@ -55,6 +55,6 @@ test("Fase 6h: skiven står mot ventilen", () => {
 });
 
 test("Fase 6h: PCF inn gir lukkede legemer, og tom modell gir ingen fil", () => {
-  assertClosed(toStep(parsePCF(readFileSync(new URL("../../testdata/ISO6_TEST.pcf", import.meta.url), "utf8")).components).text);
+  assertClosed(toStep(parsePCF(readFileSync(new URL("../../testdata/gammel-dialekt.pcf", import.meta.url), "utf8")).components).text);
   assert.equal(toStep([]).text, null);
 });

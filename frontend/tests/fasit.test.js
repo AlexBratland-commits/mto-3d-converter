@@ -74,6 +74,7 @@ Object.entries(fasit).forEach(([name, answer]) => {
     }
     assert.deepEqual(diagnostics.drawingNotes, answer.varsler);
     assert.deepEqual([diagnostics.lomIssues, diagnostics.extraIssues, diagnostics.continuityIssues], [[], [], []]);
+    assert.deepEqual([diagnostics.pipeIssues, diagnostics.topologyWarnings, diagnostics.reconciliationStatus], [[], [], components.some((c) => reviewReasons(c).length) ? "deviation" : "safe"]); // [FASE 6-FIKS] 6r: åpne rader holder den gul
     if (answer.pakning_mm) assert.ok(components.filter((c) => c._gasket_mm).every((c) => c._gasket_mm === answer.pakning_mm));
     checkPcf(toPcf(data).text, answer);
     checkStep(toStep(withPcfData(components, { rows: read.mto })).text);

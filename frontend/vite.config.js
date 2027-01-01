@@ -50,11 +50,24 @@ function ocrFiles() {
   }
 }
 
+// [FASE 6-FIKS] 6z: siden får bare hente fra seg selv og OpenRouter. Settes i bygget, for utviklingsserveren trenger egne skript.
+function contentPolicy() {
+  const rules = [
+    "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval' blob:", "worker-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self' https://openrouter.ai data: blob:", "object-src 'none'", "base-uri 'self'", "form-action 'none'",
+  ]
+  return {
+    name: 'content-policy', apply: 'build',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: rules.join('; ') }, injectTo: 'head-prepend' }],
+  }
+}
+
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
     pdfDecoders(),
     ocrFiles(),
+    contentPolicy(),
   ],
 })

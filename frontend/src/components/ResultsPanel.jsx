@@ -37,7 +37,7 @@ function validateComponent(c) {
   if (!hasSchedule) return { status: 'yellow', msg: 'Mangler Schedule (antatt SCH40).' };
   
   // Hvis alt er bra (inkludert punkt-komponenter med riktig type) -> GRØNN
-  return { status: 'green', msg: 'ASME Standard validert.' };
+  return { status: 'green', msg: 'Størrelse og schedule er oppgitt. Dette er ikke en standardkontroll.' };
 }
 
 function Legend() {

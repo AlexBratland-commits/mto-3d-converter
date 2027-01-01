@@ -152,10 +152,10 @@ test("PCF: tee, olet, pakning og støtte er én sammenhengende rute", () => {
 });
 
 test("Gammel PCF-dialekt leses som før", () => {
-  const { components } = parsePCF(readFileSync(new URL("../../testdata/ISO6_TEST.pcf", import.meta.url), "utf8"));
+  const { components } = parsePCF(readFileSync(new URL("../../testdata/gammel-dialekt.pcf", import.meta.url), "utf8"));
   assert.ok(components.length > 10);
-  assert.equal(components[0].length_mm, 1333);
-  assert.equal(components[0].size_dn_nps, "DN250");
+  assert.equal(components[0].length_mm, 1500);
+  assert.equal(components[0].size_dn_nps, "DN200");
 });
 
 test("F10: reduksjon får ytterdiameteren til største ende i STEP", () => {

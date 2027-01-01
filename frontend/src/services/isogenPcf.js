@@ -83,7 +83,7 @@ function buildPart(record, ctx) {
   };
   const all = (re) => attrs.filter(([k]) => re.test(k)).map(([, v]) => point(v)).filter(Boolean);
   const ends = all(/^END-POINT$/), branches = all(/^BRANCH\d-POINT$/), centre = all(/^CENTRE-POINT$/)[0] || null, at = all(/^CO-ORDS$/)[0] || null;
-  if (PASS_THROUGH.test(key)) return { skip: true, points: ends.map((e) => e.p) };
+  if (PASS_THROUGH.test(key)) return { skip: true, key: key.match(PASS_THROUGH)[1], points: ends.map((e) => e.p) };
 
   const rule = TYPES.find(([re]) => re.test(key));
   if (!rule) return null;
@@ -109,6 +109,8 @@ function buildPart(record, ctx) {
   const part = {
     component, size_dn_nps: size, sub_type: get("SKEY") || undefined, item_code: itemCode, description,
     tag: get("TAG", "NAME") || null, ...describe(description), _lengthSource: "pcf", _centre: centre?.p || null, _extra: extra.map((x) => x.p),
+    // [FASE 6-FIKS] 6z: det som trengs for å skrive samme del ut igjen.
+    pcf_type: key, _pcfComponent: component, _ends: [a, b].map((x) => Number(x.bore?.slice(2)) || null), _branches: extra.map((x) => Number(x.bore?.slice(2)) || null),
     a: a.p, b: b.p, line_no: ctx.line, _review: review,
   };
 
@@ -194,7 +196,7 @@ export function connect(parts, joints) {
       seen.add(i);
       const part = parts[i];
       // Snu delen når ruten kommer inn i den andre enden. Olets går alltid fra rør til gren.
-      if (slot === 1 && part.component !== "Weldlet") [part.a, part.b] = [part.b, part.a];
+      if (slot === 1 && part.component !== "Weldlet") { [part.a, part.b] = [part.b, part.a]; part._ends?.reverse(); }
       part.id = String(ordered.push(part));
       part.connects_from = from;
       const next = [...part._nodes.flatMap((n) => (n === null ? [] : at.get(n))), ...(hosted.get(i) || [])].filter((x) => !seen.has(x.i));
@@ -227,7 +229,7 @@ export function parseIsogenPcf(text) {
   });
 
   const ctx = { scale, boreUnit: unit("UNITS-BORE"), warnings, materials, line: null };
-  const pipelines = [], parts = [], joints = [];
+  const pipelines = [], parts = [], joints = [], gaps = [];
   records.forEach((r) => {
     if (r.key === "PIPELINE-REFERENCE") {
       ctx.line = r.value || null;
@@ -237,14 +239,21 @@ export function parseIsogenPcf(text) {
     const known = PASS_THROUGH.test(r.key) || TYPES.some(([re]) => re.test(r.key));
     if (!known) { if (r.attrs.some(([k]) => k === "END-POINT")) ignored.add(r.key); return; }
     const part = buildPart(r, ctx);
-    if (part?.skip) { if (part.points.length > 1) joints.push(part.points); }
+    if (part?.skip) { if (part.points.length > 1) { joints.push(part.points); gaps.push({ key: part.key, points: part.points }); } }
     else if (part) parts.push(part);
   });
   if (ignored.size) warnings.push(`Ukjente komponenttyper er utelatt: ${[...ignored].join(", ")}.`);
   if (!ctx.boreUnit) warnings.push("PCF-filen oppgir ikke enhet for rørstørrelse (UNITS-BORE). Størrelser er satt til ukjent.");
 
-  const components = connect(parts, joints).map(({ a, b, _nodes, _extra, _review, _centre, ...c }) => ({
-    ...c,
+  // [FASE 6-FIKS] 6z: en sveis eller pakning med åpning huskes på delen etter den, så den kan skrives ut igjen.
+  const ordered = connect(parts, joints), byId = new Map(ordered.map((c) => [c.id, c]));
+  const corners = (c) => [c.a, c.b, ...c._extra], at = (p, c) => corners(c).some((q) => dist(p, q) <= JOIN_MM);
+  gaps.filter(({ points: [p, q] }) => dist(p, q) >= JOIN_MM).forEach(({ key, points: [p, q] }) => {
+    const after = ordered.find((c) => { const from = byId.get(c.connects_from); return from && ((at(p, c) && at(q, from)) || (at(q, c) && at(p, from))); });
+    if (after) after._joint = key; else warnings.push(`${key} på ${Math.round(dist(p, q) * 10) / 10} mm henger ikke på en del på begge sider, og er ikke med videre.`);
+  });
+  const components = ordered.map(({ a, b, _nodes, _extra, _review, _centre, _ends, _branches, ...c }) => ({
+    ...c, ...(c.component === "Reducer" ? { end_dns: _ends } : {}), ...(_branches.length ? { branch_dns: _branches } : {}),
     start_x: a[0], start_y: a[1], start_z: a[2], end_x: b[0], end_y: b[1], end_z: b[2],
     direction: axisDirection(a, b),
     ...(_centre ? { centre: _centre } : {}), ...(_extra.length ? { branch_points: _extra } : {}),

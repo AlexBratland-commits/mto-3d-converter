@@ -29,11 +29,12 @@ export async function readPageStrokes(page, { OPS, Util }) {
       // pdf.js: 0 = flytt, 1 = linje, 2 = kubisk, 3 = kvadratisk, 4 = lukk
       for (let j = 0; j < data.length;) {
         const op = data[j++];
+        if (op !== 0 && !pts) pts = op === 4 ? [] : [at(j + (op === 2 ? 4 : op === 3 ? 2 : 0))]; // [FASE 6-FIKS] 6z: en strek uten startpunkt skal ikke stoppe lesingen
         if (op === 0) { flush(); curved = false; pts = [at(j)]; j += 2; }
         else if (op === 1) { pts.push(at(j)); j += 2; }
         else if (op === 2) { curved = true; pts.push(at(j + 4)); j += 6; }
         else if (op === 3) { curved = true; pts.push(at(j + 2)); j += 4; }
-        else pts.push(pts[0]);
+        else if (pts.length) pts.push(pts[0]);
       }
       flush();
     }

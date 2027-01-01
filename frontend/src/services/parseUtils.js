@@ -1,125 +1,72 @@
-/**
- * Trygt parser JSON fra AI-responser, selvom AI-en legger til 
- * introduksjonstekst, markdown eller har manglende klammer.
- */
-export function safeParseJSON(str) {
-  if (!str) return null;
+/* [FASE 6-FIKS] 6z: Leser JSON fra AI også når det står tekst rundt, eller når svaret er kuttet midt i. */
 
-  try {
-    let cleaned = str.trim();
-
-    // 1. Hvis AI-en brukte ```json ... ```, hent ut det som er inni blokken
-    const markdownMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-    if (markdownMatch && markdownMatch[1]) {
-      cleaned = markdownMatch[1].trim();
-    }
-
-    // [FASE 3-FIKS] F3: prøv HELE svaret først. Tidligere ble alltid første '[' … siste ']'
-    // klippet ut, slik at {"reference_point":…, "mto_items":[…]} mistet reference_point og
-    // {"components":[…]} ble et nakent array (Pass 4 leste .components → alltid undefined).
-    try {
-      const whole = JSON.parse(cleaned);
-      if (whole && typeof whole === 'object') return whole;
-    } catch { /* ikke ren JSON – fortsett med utklipp under */ }
-
-    // 2. ISOLER KUN JSON-ARRAYET: Finn første '[' og siste ']' og kast alt annet
-    const firstBracket = cleaned.indexOf('[');
-    const lastBracket = cleaned.lastIndexOf(']');
-
-    if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
-      cleaned = cleaned.substring(firstBracket, lastBracket + 1);
-    } else {
-      // Hvis det er et enkelt objekt { ... } i stedet for et array
-      const firstCurly = cleaned.indexOf('{');
-      const lastCurly = cleaned.lastIndexOf('}');
-      if (firstCurly !== -1 && lastCurly !== -1 && lastCurly > firstCurly) {
-        cleaned = cleaned.substring(firstCurly, lastCurly + 1);
-      }
-    }
-
-    // 3. Håndter linje-separerte objekter hvis AI-en glemte komma mellom objektene
-    if (/}\s*{/.test(cleaned)) {
-      let wrapped = cleaned.replace(/}\s*{/g, '},{');
-      if (!wrapped.startsWith('[')) wrapped = '[' + wrapped;
-      if (!wrapped.endsWith(']')) wrapped = wrapped + ']';
-      return JSON.parse(wrapped);
-    }
-
-    // 4. Standard parsing av den uthentede JSON-strengen
-    return JSON.parse(cleaned);
-
-  } catch (e) {
-    console.warn("Standard parsing feilet. Forsøker nød-reparasjon på uthentet utsnitt...", e);
-
-    try {
-      // 5. Nød-reparasjon hvis teksten ble avkuttet (trunkert) midt i responset
-      let repaired = str.trim();
-      
-      const firstBracket = repaired.indexOf('[');
-      if (firstBracket !== -1) {
-        repaired = repaired.substring(firstBracket);
-      }
-
-      const lastCloseBrace = repaired.lastIndexOf('}');
-      if (lastCloseBrace !== -1) {
-        repaired = repaired.substring(0, lastCloseBrace + 1);
-      }
-
-      if (/}\s*{/.test(repaired)) {
-        repaired = repaired.replace(/}\s*{/g, '},{');
-      }
-
-      if (!repaired.startsWith('[')) repaired = '[' + repaired;
-      if (!repaired.endsWith(']')) repaired = repaired + ']';
-
-      return JSON.parse(repaired);
-    } catch (err2) {
-      console.error("Nød-reparasjon mislyktes. Rådata fra AI var:", str);
-      return null;
+/** Går gjennom teksten fra `from`. Gir slutten på verdien, eller siste hele del når teksten stopper før. */
+function scanValue(text, from) {
+  const stack = [];
+  let quoted = false, safe = null;
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) { if (ch === "\\") i++; else if (ch === '"') quoted = false; continue; }
+    if (ch === '"') quoted = true;
+    else if (ch === "{" || ch === "[") stack.push(ch === "{" ? "}" : "]");
+    else if (ch === "}" || ch === "]") {
+      if (stack.pop() !== ch) return { end: null, safe };
+      if (!stack.length) return { end: i + 1, safe };
+      // Et helt element i en liste er trygt å beholde. Et felt inne i en halv del er det ikke.
+      if (stack.at(-1) === "]") safe = { at: i + 1, close: [...stack].reverse().join("") };
     }
   }
+  return { end: null, safe };
 }
 
-/**
- * Vasker typiske OCR- og skriftfeil på håndskrevne/gamle ISO-tegninger
- */
+const withCommas = (text) => text.replace(/}(\s*){/g, "},$1{");
+const tryParse = (text) => {
+  for (const t of [text, withCommas(text)]) { try { const v = JSON.parse(t); if (v && typeof v === "object") return v; } catch { /* prøv neste */ } }
+  return null;
+};
+
+/** { json, cut }. `cut` er sant når svaret stoppet før det var ferdig, så deler kan mangle. */
+export function parseAnswer(str) {
+  const text = String(str ?? "").replace(/^\uFEFF/, "").trim();
+  if (!text) return { json: null, cut: false };
+  const body = text.replace(/^[\s\S]*?```(?:json)?\s*/i, (m) => (m.includes("{") || m.includes("[") ? m : "")).replace(/```\s*$/, "").trim();
+  const whole = tryParse(body);
+  if (whole) return { json: whole, cut: false };
+  const found = [];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== "{" && body[i] !== "[") continue;
+    const { end, safe } = scanValue(body, i);
+    const value = end ? tryParse(body.slice(i, end)) : null;
+    if (value) { found.push({ value, size: end - i }); i = end - 1; continue; }
+    const rest = !end && safe ? tryParse(body.slice(i, safe.at) + safe.close) : null;
+    if (rest) { found.push({ value: rest, size: safe.at - i, cut: true }); break; }
+  }
+  if (!found.length) return { json: null, cut: false };
+  // Flere løse objekter etter hverandre er rader uten liste rundt.
+  const rows = found.filter((f) => !Array.isArray(f.value));
+  if (rows.length > 1 && rows.length === found.length && !rows.some((f) => Object.values(f.value).some(Array.isArray))) return { json: rows.map((f) => f.value), cut: rows.some((f) => f.cut) };
+  const best = found.reduce((a, f) => (f.size > a.size ? f : a));
+  return { json: best.value, cut: !!best.cut };
+}
+
+/** Trygt svar: objekt, liste eller null. */
+export const safeParseJSON = (str) => parseAnswer(str).json;
+
+const knownDN = (dn) => PIPE_STANDARDS.some((p) => Number(p.dn) === dn);
+/** [FASE 6-FIKS] 6u: Størrelser som ikke finnes beholdes som lest og flagges. Koden retter dem aldri selv. */
 export function sanitizeMTOData(items) {
   if (!items) return items;
-
   const isArray = Array.isArray(items);
-  const dataList = isArray ? items : [items];
-
-  const cleanedList = dataList.map((item) => {
-    if (!item || typeof item !== 'object') return item;
-
-    const sizeKey =
-      Object.keys(item).find(
-        (k) => k.toLowerCase() === 'size' || k.toLowerCase() === 'size_dn_nps'
-      ) || 'size';
-
-    const schedKey =
-      Object.keys(item).find(
-        (k) => k.toLowerCase() === 'schedule' || k.toLowerCase() === 'sch'
-      ) || 'schedule';
-
-    let size = String(item[sizeKey] || '');
-    let schedule = String(item[schedKey] || '');
-
-    size = size
-      .replace(/DN380/gi, 'DN80')
-      .replace(/DN320/gi, 'DN20')
-      .replace(/DN30\b/gi, 'DN80');
-
-    schedule = schedule.replace(/BOS/gi, '80S');
-
-    return {
-      ...item,
-      [sizeKey]: size,
-      [schedKey]: schedule,
-    };
+  const list = (isArray ? items : [items]).map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const key = (names, fallback) => Object.keys(item).find((k) => names.includes(k.toLowerCase())) || fallback;
+    const sizeKey = key(["size", "size_dn_nps"], "size"), schedKey = key(["schedule", "sch"], "schedule");
+    const size = String(item[sizeKey] || ""), schedule = String(item[schedKey] || "");
+    const odd = [...size.matchAll(/DN\s?(\d+)/gi)].map((m) => Number(m[1])).filter((dn) => !knownDN(dn));
+    const reasons = [...odd.map((dn) => `DN${dn} finnes ikke i rørstandarden. Trolig lest feil`), ...(/\bBOS\b/i.test(schedule) ? [`Schedule er lest som «${schedule}». Det kan være 80S`] : [])];
+    return { ...item, [sizeKey]: size, [schedKey]: schedule, ...(reasons.length ? { _needsReview: true, _reviewReasons: [...(item._reviewReasons || []), ...reasons] } : {}) };
   });
-
-  return isArray ? cleanedList : cleanedList[0];
+  return isArray ? list : list[0];
 }
 
 /* ================================================================

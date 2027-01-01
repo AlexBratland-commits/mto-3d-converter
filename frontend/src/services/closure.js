@@ -71,6 +71,9 @@ function nextFix(placed, endpoints, choose = null) {
       const extent = (c) => Math.abs(c[`end_${AXES[axis]}`] - c[`start_${AXES[axis]}`]) > 1;
       const runs = straightRuns(stretch, axis, Math.sign(v));
       const fixFor = ({ pipes, marks, tail }) => { const blank = pipes.filter((c) => !(Number(c.length_mm) > 0)); return { by: Math.abs(v), pipe: blank[0] || pipes.at(-1), blank: blank.length === 1, first: pipes[0], marks, tail, next: k.route[k.route.indexOf(tail) + 1] || null, blanks: blank.length }; };
+      // [FASE 6-FIKS] 6z: mangler det et mål også i motsatt retning, finnes det mange svar som går opp. Da regnes ingenting ut.
+      const back = straightRuns(stretch, axis, -Math.sign(v)).flatMap((r) => r.pipes);
+      if (back.some((c) => !(Number(c.length_mm) > 0))) continue;
       if (choose) {
         const picked = choose(runs.map(fixFor).filter((f) => f.blanks < 2));
         if (picked) return { ...picked, byCut: true };
@@ -80,7 +83,7 @@ function nextFix(placed, endpoints, choose = null) {
       if (runs.length !== 1) continue;
       const [{ pipes }] = runs, fix = fixFor(runs[0]);
       const agrees = points.some((p) => p !== k && p.route.slice(0, p.reach).includes(pipes.at(-1)) && Number.isFinite(p.off[axis]) && off0(p.off[axis] - v));
-      if (fix.blanks > 1 || (!fix.blanks && !agrees)) continue;
+      if (fix.blanks > 1 || (!fix.blanks && (!agrees || back.length))) continue; // uten et tomt rør kan feilen like gjerne ligge i røret som går tilbake
       return fix;
     }
   }

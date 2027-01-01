@@ -358,3 +358,72 @@ og `buildRouteFromGraph` bruker ferdige koordinater slik den allerede gjør for 
 - De gamle feltene brukes fortsatt når AI svarer med dem. Brukes ikke svaret, viser raden både tallet og hvor AI mener det er målt fra.
 - Nipoflange lest som olet, rør og flens kjennes også igjen når røret er koblet til oletten uten grenmerke.
 - PASS: alle entydige svarformer gir samme plass, tvetydige gir ingen plass, og prøvesettet og kundetegningene er uendret.
+
+# Rettelser etter de tre uavhengige kontrollene (6r–6z)
+Felles krav: hvert gjenskapt tilfelle får en test med oppdiktede tall som feiler på `ee66be9`. Prøvesettet i `testdata/fasit` skal gi samme punkter, lengder og varsler som før.
+Frosne filer som åpnes her: `PCFEksport.jsx` (varsler, bekreftelse, dødt importfelt ut) og `ResultsPanel.jsx` (bare teksten «ASME Standard validert»). `Viewer3D.jsx`, `PipeComponent.jsx` og `stepExport.js` røres ikke.
+
+## 6r Grønt betyr kontrollert
+- Nytt: `modelCheck.js`. Samme kontroll brukes etter bygging, etter PCF-import og etter hver retting i tabellen.
+- Deler telles begge veier per type og størrelse. Flere i modellen enn i listen er et avvik.
+- Rør sammenlignes per størrelse med kappet lengde (bend og T-stykke trukket fra). Toleranse: 30 mm + 8 mm per rør, og mer der standarden ikke er entydig (DN20-bend, olet uten høyde). Kan en størrelse ikke regnes ut, står det at den ikke er kontrollert.
+- Hull og deler som ikke henger på noe, regnes fra koordinatene hver gang.
+- Status: `safe` bare når listen finnes, alt er sammenlignet, ingenting avviker og ingen rad er åpen. Uten liste: `unchecked`, med egen tekst.
+- PASS: DN80 1800 mot DN100 613, 4 flenser mot 2, og slettet overgang gir avvik. Riktig modell gir `safe`.
+
+## 6s Retting i tabellen følger modellen
+- Ny rad får egen id, kobling og blank lengde. Skrevet lengde gir koordinater. Uten lengde flagges raden.
+- Endret lengde regnes fra lengden delen faktisk har i modellen. Endret retning eller koordinat flytter det som henger på. Flens som tar plass fra røret ved siden av, flytter bare skillet mellom dem.
+- Støtte plassert for hånd beholder avstanden den ble målt med.
+- PASS: 750 → 750 i PCF. «8x6» rettet til 152 → 152. Støtte 500 fra start står på 500 når røret blir 500 lengre.
+
+## 6t Bend og standardmål
+- To bend med for kort avstand, og rør kortere enn bendet, skal tegnes i STEP uten hull. Enden flyttes aldri forbi naboen.
+- Ventil eller annen målt del som kortes av et bend, meldes med begge tall. Alle slike meldinger vises både for PCF og STEP.
+- Kort radius (SR), 3D og 5D leses fra beskrivelsen. 3D og 5D meldes, fordi rette ender på bendet er ukjent.
+- Umålt flens får lengde etter B16.5 når listen gir én klasse og sveiseflens. Ellers flagges anslaget på raden. Lengde overføres aldri mellom ulike klasser.
+- Lengde anslås aldri for en størrelse som ikke står i tabellen. Da er den null og flagges. Overgang og T-stykke bruker samme tabell som PCF.
+- PASS: DN80 WN CL300 → 78, CL600 → 83, ingen hull i STEP, og hvert anslag er meldt.
+
+## 6u Ingenting gjettes eller overskrives stille
+- Manglende retning følger delen foran når den henger rett på. Ellers er retningen ukjent og flagges.
+- To `START` blir to rørløp, og det meldes. Like id-er skilles og flagges. Ringkobling brytes og flagges. Id-er er alltid tekst.
+- Del med lest mål som ikke er støtte, gjennomføring, olet, bend eller instrument, beholder lengden. Instrument med mål flagges.
+- Måltekst leses som helt tall: «1 200», «1200 mm» og «1,200» er 1200. «1200+300» er 1500 og flagges. Annen tekst overstyrer ikke lengden.
+- Ukjente størrelser (DN380, DN320, DN30) og «BOS» beholdes som lest og flagges.
+- PASS: hvert tilfelle har test.
+
+## 6v Varsler der filen lastes ned
+- PCF leses inn igjen før nedlasting og sammenlignes med modellen: antall deler per type, rørlengde per størrelse, hull og løse rørløp.
+- PCF-siden viser modellens avvik og filens varsler. Er noe åpent, må brukeren krysse av før nedlasting. STEP, ZIP, JSON og CSV av modellen spør på samme måte.
+- PASS: åpent avvik gir sperret knapp til det er krysset av. Uten avvik lastes filen ned direkte.
+
+## 6w Flere faner
+- Aktivt prosjekt gjelder bare fanen det er åpnet i. Er prosjektet endret eller slettet i en annen fane, lagres ingenting, og brukeren får beskjed.
+- PASS: to faner med hvert sitt prosjekt blander ikke data. Samme prosjekt i to faner overskriver ikke.
+
+## 6x Lengder i listen
+- Kolonnenavn sier om lengden er total eller per stykk og i hvilken enhet. «1 800», «1800 mm» og «2,5 m» leses. Tekst som ikke kan leses, og «1.800», gir tom lengde og flagg.
+- Uten opplysning i kolonnenavnet ganges fortsatt med antall, men raden flagges. AI-rad med antall over 1 og lengde settes til usikker.
+- Usikker, manglende, null eller negativ rørlengde flagges. Raden kan rettes eller godkjennes i listen.
+- PASS: 3 × 600 → 1800 med flagg, «Total lengde (mm)» 1800 → 1800 uten flagg, «Lengde pr stk (mm)» 600 × 3 → 1800 uten flagg.
+
+## 6y Kapplengdene er ikke sterkere bevis enn de er
+- Et strekk er funnet i listen bare når det må ha en egen kapplengde. Er det flere like strekk enn rør i listen, meldes det, og ingen av dem merkes.
+- Strekk som bare passer med tillegg, merkes ikke. Da sies det heller ikke at rør er til overs i den størrelsen.
+- Rader med antall over 1 brukes når lengden per stykk er kjent. Ellers trekkes ingen slutning for størrelsen.
+- Passer for få strekk, står det at listen ikke kunne brukes. Merket heter «Lengden finnes i listen».
+- PASS: 7 × 1000 mot 5 gir 0 merker og én melding.
+
+## 6z Øvrige rettelser
+- `closure.js`: mangler et mål også i motsatt retning, regnes ingenting ut. Største restavvik vises.
+- PCF: eksentrisk overgang, kryss med begge grener, sveis, pakning mellom rør og hver ende av overgangen bevares inn og ut. Ventil uten SKEY meldes.
+- Støtte: motstridende svar fra AI brukes ikke. Støtte på skrått rør flagges. Pakninger som er i listen, men ikke i modellen, meldes.
+- AI-svar: tekst rundt svaret tåles, og avkuttet svar merkes som avkuttet uansett hva tjenesten sier.
+- Prosjektfil med feil type avvises. Full lagring gir melding.
+- STEP: sier at rør er massive. Ventilhus tegnes også på kort ventil.
+- Uten AI: ulik høyde i et løp uten fallmerke meldes.
+- Navn: «PIPE SUPPORT» er støtte, «STEEL …» er ikke T-stykke, «PIP» er rør.
+- CSV kan ikke starte en formel. PDF har grense på størrelse og antall sider. Siden får en innholdsregel (CSP). Nøkkelen kan velges bort fra varig lagring.
+- `testdata/gammel-dialekt.pcf` (ny, oppdiktet) erstatter den gamle PCF-prøvefilen, og to navn i kommentarer fjernes.
+- PASS: hvert punkt har test, hele løypen er kjørt i nettleseren, og STEP er gyldig i et uavhengig CAD-bibliotek.

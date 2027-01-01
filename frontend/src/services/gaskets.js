@@ -60,3 +60,12 @@ function solve(items, endpoints, rows, outer) {
   const after = new Set(joints.filter((j) => dns.has(j.dn)).map((j) => String(j.c.id)));
   return items.map((c) => (after.has(String(c.id)) ? { ...c, _gasket_mm: Math.round(thickness * 10) / 10 } : c));
 }
+
+/** [FASE 6-FIKS] 6z: Pakninger som står i listen, men som modellen ikke har plass til. */
+export function missingGaskets(components, rows = []) {
+  const open = flangeJoints(components).filter((j) => {
+    const gap = Math.min(...["start", "end"].map((k) => Math.hypot(...["x", "y", "z"].map((a) => j.c[`start_${a}`] - j.p[`${k}_${a}`]))));
+    return !(gap >= 1);
+  });
+  return open.length && [...listedGaskets(rows)].some(([dn, n]) => n !== 0 && open.some((j) => j.dn === dn)) ? open.length : 0;
+}

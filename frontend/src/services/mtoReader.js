@@ -2,7 +2,7 @@ import { callVision, extractList } from "./aiClient.js";
 import { getMtoReadPrompt } from "./aiPrompts.js";
 import { normalizeComponentName } from "./geometryEngine.js";
 import { normalizeSizeToDN, sanitizeMTOData } from "./parseUtils.js";
-import { checkRows } from "./rowChecks.js";
+import { checkPipeLength, checkRows, lengthFromQuantity } from "./rowChecks.js";
 import { checkWithOcr } from "./ocrCheck.js";
 import { PROCESS_FIELDS } from "./pdfTextLayer.js";
 
@@ -51,23 +51,18 @@ export function reconcileProcess(a, b) {
   return { ...out, _conflicts: conflicts };
 }
 
-/** [FASE 5-FIKS] ISOGEN-lister skriver rørlengden i antallskolonnen. 50 like rør på én rad finnes ikke i praksis. */
-export function lengthFromQuantity(row) {
-  const { quantity: q, length_mm: l } = row;
-  if (/^pipe$/i.test(String(row.component || "").trim()) && q !== null && q !== undefined && q <= 0) return flag(row, `Røret står med ${q} mm i listen. Det er ikke et ekte rør, så avklar det`);
-  if (row.length_ambiguous || !/^pipe$/i.test(String(row.component || "").trim()) || !Number.isInteger(q) || q < 50) return row;
-  if (l === q) return { ...row, quantity: 1 };
-  if (l === null) return flag({ ...row, quantity: 1, length_mm: q }, "Lengden sto i antallskolonnen");
-  return flag(row, `Antall ${q} og lengde ${l} mm stemmer ikke for et rør`);
-}
+export { lengthFromQuantity }; // [FASE 6-FIKS] 6x: flyttet til rowChecks.js
 
 function normalizeRow(r) {
   const size = String(r.size_dn_nps ?? r.size ?? "").trim();
   const n = (v) => { const x = Number(v); return v === null || v === undefined || v === "" || !Number.isFinite(x) ? null : x; };
-  return lengthFromQuantity({
+  const row = lengthFromQuantity({
     ...r, item_no: String(r.item_no ?? ""), quantity: n(r.quantity), length_mm: n(r.length_mm),
     size_dn_nps: normalizeSizeToDN(size), size_raw: size, _source: "AI",
   });
+  // [FASE 6-FIKS] 6x: AI skriver av tallet som står. Med flere rør på raden vet ingen om det er total eller per stykk.
+  const several = normalizeComponentName(String(row.component || "")) === "Pipe" && row.quantity > 1 && row.length_mm > 0;
+  return checkPipeLength(several ? { ...row, length_ambiguous: true } : row);
 }
 
 const positions = (r) => String(r.item_no ?? "").split(/[\s,]+/).filter((p) => /^\d+$/.test(p)).map(Number);

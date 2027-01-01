@@ -288,3 +288,9 @@ summary { cursor: pointer; font-weight: 500; font-size: 0.9rem; }
 .valve-panel legend { padding: 0 0.4rem; font-weight: 500; }
 @media (min-width: 1000px) { .check-grid.has-drawing { grid-template-columns: minmax(18rem, 2fr) 5fr; } }
 @media (prefers-reduced-motion: reduce) { .check-sheet { transition: none; } }
+
+/* [FASE 6-FIKS] 6v */
+.pcf-export { display: grid; gap: 1rem; }
+.pcf-export h2 { font-size: 1rem; }
+.pcf-text { max-height: 24rem; overflow: auto; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.8rem; }
+.data .approve { margin-left: 0.75rem; }

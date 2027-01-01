@@ -542,6 +542,12 @@ function solve({ strokes, items, width }, mto = []) {
     });
     if (grew) pos.Z = propagate(pos.Z, edges.Z.filter((e) => !issues.some((t) => t.includes(`Målet ${e.text} mm (høyden)`)))).v;
   }
+  // [FASE 6-FIKS] 6z: et vannrett løp med ulik høyde skal være merket med fall. Er det ikke det, kan et mål være feillest.
+  const marked = (r) => fallMarks.some((i) => offLine(r, [i.x, i.y]) < 40 && along(r, [i.x, i.y]) > r.from && along(r, [i.x, i.y]) < r.to);
+  runs.filter((r) => r.world !== "Z").forEach((r) => {
+    const heights = onRun(r).map((n) => pos.Z.get(n.id)).filter((v) => v !== undefined), drop = Math.round(Math.max(...heights) - Math.min(...heights));
+    if (heights.length > 1 && drop > 3 && !marked(r)) issues.push(`Et vannrett løp har ${drop} mm forskjell i høyde, men er ikke merket med fall på tegningen. Kontroller høydemålene.`);
+  });
   const at = (n) => { const p = AXES.map((a) => pos[a].get(n.id)); return p.every((v) => v !== undefined) ? p : null; };
 
   graph.links.forEach((l) => { if (!l.symbolsOnly && !at(l.node)) throw new RouteError("Et hjørne mangler mål på tegningen, så ruten kan ikke beregnes."); });

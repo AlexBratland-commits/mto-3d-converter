@@ -69,14 +69,16 @@ export function toSegments(components = []) {
 /* [FASE 5-FIKS] Delene skal henge sammen i visning og STEP. Bare kopien endres. */
 const GASKET_MIN = 1, GASKET_MAX = 10, ROUNDING = 1.5;
 const isType = (c, re) => re.test(c.component || "");
+const BOLTED = /flange|valve|blind/i; // [FASE 6-FIKS] 6z: pakning sitter bare mellom to slike, eller der en innlest PCF sier det
+export const sizesOf = (c) => String(c.size_dn_nps || "").split(/\s*[x×]\s*/i);
 const setEnd = (c, side, p) => ({ ...c, [`${side}_x`]: p[0], [`${side}_y`]: p[1], [`${side}_z`]: p[2] });
 
 export function joinParts(components = []) {
   const out = components.map((c) => ({ ...c }));
-  const at = new Map(out.map((c, i) => [c.id, i]));
+  const at = new Map(out.map((c, i) => [String(c.id), i])); // [FASE 6-FIKS] id kan være tall i eldre prosjekter
   const gaskets = [];
   components.forEach((c, i) => {
-    const k = at.get(c.connects_from);
+    const k = at.get(String(c.connects_from ?? "").replace(/^BRANCH:/, ""));
     if (k === undefined || k === i || isType(c, /support|weldlet|instrument|penetration/i)) return;
     const from = components[k], a = startOf(c);
     if (isType(from, /support|instrument|penetration/i)) return;
@@ -86,9 +88,9 @@ export function joinParts(components = []) {
     if (!(gap > 1e-6)) return;
     if (gap <= ROUNDING && isType(c, /^pipe$/i)) { out[i] = setEnd(out[i], "start", p); return; }
     if (gap <= ROUNDING && side && isType(from, /^pipe$/i)) { out[k] = setEnd(out[k], side, a); return; }
-    if (gap < GASKET_MIN || gap > GASKET_MAX || ![c, from].some((x) => isType(x, /flange|valve/i))) return;
+    if (gap < GASKET_MIN || (gap > GASKET_MAX && !c._joint) || !(c._joint || [c, from].every((x) => isType(x, BOLTED)))) return;
     const flange = [from, c].find((x) => isType(x, /flange/i) && x.size_dn_nps) || c;
-    gaskets.push({ id: `${c.id}-pakning`, component: "Pakning", size_dn_nps: flange.size_dn_nps, insulation_thickness_mm: flange.insulation_thickness_mm, start_x: p[0], start_y: p[1], start_z: p[2], end_x: a[0], end_y: a[1], end_z: a[2] });
+    gaskets.push({ id: `${c.id}-pakning`, component: c._joint === "WELD" ? "Sveis" : "Pakning", _joint: c._joint, size_dn_nps: flange.size_dn_nps, insulation_thickness_mm: flange.insulation_thickness_mm, start_x: p[0], start_y: p[1], start_z: p[2], end_x: a[0], end_y: a[1], end_z: a[2] });
   });
   return [...out, ...gaskets];
 }
@@ -106,13 +108,14 @@ export function orient(c, all) {
     const face = welded(s) || (bolted(e) && !bolted(s)) ? "end" : welded(e) || (bolted(s) && !bolted(e)) ? "start" : null;
     return { ...c, _face: face };
   }
-  const [big, small] = String(c.size_dn_nps).split("x").map(parsePrimaryDN);
+  const [big, small] = sizesOf(c).map(parsePrimaryDN);
+  if (c.end_dns?.every(Boolean)) return { ...c, _smallAtStart: c.end_dns[0] < c.end_dns[1] }; // [FASE 6-FIKS] 6z
   const has = (list, dn) => dn && list.some((x) => parsePrimaryDN(x.size_dn_nps) === dn);
   return { ...c, _smallAtStart: !!small && small !== big && (has(s, small) || has(e, big)) && !has(s, big) };
 }
 
 export const branchSize = (c) => {
-  const second = String(c.size_dn_nps || "").split("x")[1];
+  const second = sizesOf(c)[1];
   return second && (/-g\d+$/.test(String(c.id)) || isType(c, /weldlet/i)) ? { ...c, size_dn_nps: second } : null;
 };
 

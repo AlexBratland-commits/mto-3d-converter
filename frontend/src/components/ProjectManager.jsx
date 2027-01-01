@@ -66,7 +66,9 @@ export default function ProjectManager({ onProjectChange }) {
 
   const handleCreate = () => {
     const name = newName.trim() || "Nytt prosjekt";
-    const proj = createProject(name);
+    let proj;
+    // [FASE 6-FIKS] 6z: full lagring skal si fra, ikke stoppe siden.
+    try { proj = createProject(name); } catch { alert("Prosjektet ble ikke opprettet. Nettleserens lagringsplass er full."); return; }
     setNewName("");
     setShowNewForm(false);
     refresh();
@@ -105,7 +107,8 @@ export default function ProjectManager({ onProjectChange }) {
     if (!activeProject) return;
     const name = renameValue.trim();
     if (!name) { setRenaming(false); return; }
-    updateProject(activeProject.id, { name });
+    try { updateProject(activeProject.id, { name }); }
+    catch (err) { alert(err.name === "ProjectConflict" ? `${err.message} Navnet ble ikke endret.` : "Navnet ble ikke lagret. Nettleserens lagringsplass er full."); }
     setRenaming(false);
     refresh();
   };

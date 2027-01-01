@@ -50,7 +50,10 @@ export function resolveMarks(components, marks, order = []) {
     if (!c || !mm || !m.from || placed.has(String(c.id))) return;
     const other = find(m.from);
     if (other && isMark({ component: typeOf(other) })) {
-      const base = placed.get(String(other.id)), at = base ? base.mm + mm : null; // målekjeden fortsetter bort fra enden
+      const base = placed.get(String(other.id)), told = find(m.on_pipe);
+      // [FASE 6-FIKS] 6z: sier AI at merket står på et annet rør enn merket det er målt fra, er svaret motstridende.
+      if (base && told && pipes.includes(told) && told !== base.pipe) return;
+      const at = base ? base.mm + mm : null; // målekjeden fortsetter bort fra enden
       if (base && other !== c && at < length(base.pipe)) placed.set(String(c.id), { pipe: base.pipe, side: base.side, mm: at });
       return;
     }
@@ -159,8 +162,8 @@ export function placeMark(components, id, mm, from = "start") {
   if (!run || !(mm >= 0) || mm > run.length + 0.5) return null;
   const t = from === "end" ? run.length - mm : mm, point = run.a.map((v, i) => Math.round((v + run.dir[i] * t) * 1000) / 1000);
   const pipe = run.pipes.find((p) => Math.hypot(...run.at(p, "end").map((v, i) => v - run.a[i])) >= t - 0.5) || run.pipes.at(-1);
-  const { _unplaced: _u, ...rest } = mark, reasons = (mark._reviewReasons || []).filter((r) => !/er ikke lest|^AI leste/.test(r));
-  const placed = { ...rest, connects_from: String(pipe.id), _placedByHand: true, _reviewReasons: reasons, _needsReview: reasons.length > 0, ...Object.fromEntries(["start", "end"].flatMap((k) => AXES.map((a, i) => [`${k}_${a}`, point[i]]))) };
+  const { _unplaced: _u, ...rest } = mark, reasons = (mark._reviewReasons || []).filter((r) => !/er ikke lest|^AI leste|for hånd$|får ikke plass på røret lenger$|^Røret er rettet/.test(r));
+  const placed = { ...rest, connects_from: String(pipe.id), _placedByHand: true, _placedFrom: { mm, from }, _reviewReasons: reasons, _needsReview: reasons.length > 0, ...Object.fromEntries(["start", "end"].flatMap((k) => AXES.map((a, i) => [`${k}_${a}`, point[i]]))) };
   return components.map((c) => (c === mark ? placed : bare(c.connects_from) === String(mark.id) ? { ...c, connects_from: String(c.connects_from).startsWith("BRANCH:") ? `BRANCH:${bare(mark.connects_from)}` : mark.connects_from } : c));
 }
 
@@ -175,7 +178,7 @@ export const reviewReasons = (r) => [
 ];
 
 /** Et mål som ikke er lest, kan ikke godkjennes. Det må skrives inn. */
-export const canApprove = (c) => !c._unplaced && !c._estimatedLength && (c._lengthSource !== "ASME_estimate" || (c._reviewReasons || []).some((r) => /ytterste flensen/.test(r))) && !(c._reviewReasons || []).some((r) => /standardmål/i.test(r)) && !c._missingLeg && !c._needsLengthReview && !(c.component === "Pipe" && !(Number(c.length_mm) > 0));
+export const canApprove = (c) => !c._unplaced && !c._estimatedLength && (c._lengthSource !== "ASME_estimate" || (c._reviewReasons || []).some((r) => /ytterste flensen/.test(r))) && !(c._reviewReasons || []).some((r) => /standardmål|anslag|ingen lengde|har ikke riktig plass|ikke plassert$/i.test(r)) && !c._missingLeg && !c._needsLengthReview && !(c.component === "Pipe" && !(Number(c.length_mm) > 0));
 export function approve(components, id) {
   return components.map((c) => { if (String(c.id) !== String(id) || !canApprove(c)) return c; const { _suspiciousLength: _s, ...rest } = c; return { ...rest, _needsReview: false, _reviewReasons: [], _approved: true }; });
 }

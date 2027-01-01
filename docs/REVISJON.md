@@ -12,6 +12,9 @@ Alt kjører i nettleseren. AI kalles via OpenRouter med brukerens egen nøkkel. 
 | Rute med AI | `aiPrompts.js`, `aiClient.js`, `analysis.js` |
 | Plassering av deler | `geometryEngine.js`, `routePlacement.js`, `marks.js` |
 | Kontroll og rettelser | `closure.js`, `cutCheck.js`, `flanges.js`, `gaskets.js` |
+| Modellen mot listen, og det som vises før nedlasting | `modelCheck.js` |
+| Retting av rader for hånd | `routePlacement.js` (`applyLengthEdits`), `rowEdits.js` |
+| Prosjekter og faner | `projectStore.js` |
 | Standardmål | `fittings.js` (B16.9), `flangeStandard.js` (B16.5) |
 | PCF inn og ut | `pcfImport.js`, `isogenPcf.js`, `pcfData.js`, `pcfExport.js` |
 | STEP ut | `cadSegments.js`, `stepSolids.js` |
@@ -32,6 +35,12 @@ Kravene står i `CLAUDE.md` og `docs/FASE3_SPEC.md` til `docs/FASE5_SPEC.md`. `b
 - Nipoflenser kan henge løst i PCF. Høyden på en weldolet er et anslag når den ikke er målt.
 - Små blindflenser kan bli kalt brilleblind. Merkede ventiler kan telles to ganger i Enheter.
 - Skillet mellom flens og rør er usikkert inntil 3 mm når sveiseåpningen ikke er oppgitt.
+- Rørlengder mot listen har en toleranse på 30 mm, 8 mm per rør og noe mer ved DN20-bend, olet og flens uten lest mål. Mindre feil kan passere.
+- Flens fra CL600 og oppover, eller med RTJ: høyden på tetningsflaten er ikke med i standardmålet. Det meldes på raden.
+- Bend med 3D- eller 5D-radius regnes uten rette ender, og det meldes.
+- To rørløp uten kjent avstand tegnes fra samme punkt, og det meldes. AI blir spurt om koblingen, koden gjetter den ikke.
+- Rør og deler i STEP er massive, uten innvendig hull.
+- Modellen kontrolleres mot listen den ble bygget med. Rettes listen etterpå, må modellen bygges på nytt.
 - `xlsx` 0.18.5 har to kjente sårbarheter uten rettelse på npm. Fremmede filer åpnes derfor bare i en lukket bakgrunnsprosess (`excelReader.js`, fase 6n).
 - PCF er ikke prøvd i kundens program, og STEP er ikke prøvd i Inventor av utviklerne.
 

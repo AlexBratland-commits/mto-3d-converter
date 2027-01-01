@@ -1,3 +1,4 @@
+import { REDUCER_MM, TEE_MM } from "./fittings.js";
 import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils.js";
 
 export const ASME_OD = { 50:60.3, 80:88.9, 100:114.3, 150:168.3, 200:219.1, 250:273.0, 300:323.9, 350:355.6, 400:406.4, 450:457.2, 500:508.0, 600:609.6 };
@@ -7,42 +8,39 @@ export const ASME_WALL_SCH40 = { 50:3.9, 80:5.5, 100:6.0, 150:7.1, 200:8.2, 250:
 export const ASME_LENGTHS = {
   Flange: { 50: 20, 80: 22, 100: 24, 150: 26, 200: 30, 250: 32, 300: 34 },
   Valve: { 50: 178, 80: 203, 100: 229, 150: 267, 200: 292, 250: 330, 300: 356 },
-  Reducer: { 50: 76, 80: 86, 100: 102, 150: 146, 200: 178, 250: 216, 300: 254 },
-  Tee: { 50: 76, 80: 86, 100: 105, 150: 143, 200: 178, 250: 216, 300: 254 },
+  // [FASE 6-FIKS] 6t: samme tabell som PCF og STEP bruker (ASME B16.9).
+  Reducer: REDUCER_MM,
+  Tee: TEE_MM,
   Weldlet: { 50: 30, 80: 35, 100: 40, 150: 50, 200: 60, 250: 70, 300: 80 },
   Nipple: { 50: 100, 80: 100, 100: 100, 150: 150, 200: 150 },
   'Drip Ring': { 50: 40, 80: 40, 100: 40, 150: 40, 200: 40 },
   'Spectacle Blind': { 50: 30, 80: 30, 100: 30, 150: 30, 200: 30 }
 };
 
+// [FASE 6-FIKS] 6t: bare størrelser som står i tabellen. Alt annet er ukjent, aldri en omregning fra nærmeste størrelse.
 export function estimateComponentLength(type, dn) {
-  const table = ASME_LENGTHS[type];
-  if (!table) return 50;
-  if (table[dn] !== undefined) return table[dn];
-
-  const knownDns = Object.keys(table).map(Number).filter((n) => !isNaN(n));
-  if (knownDns.length === 0) return 50;
-
-  const nearestDn = knownDns.reduce((best, d) => (Math.abs(d - dn) < Math.abs(best - dn) ? d : best), knownDns[0]);
-  const odNearest = ASME_OD[nearestDn] || Math.round(nearestDn * 1.15 * 10) / 10;
-  const odTarget = ASME_OD[dn] || Math.round(dn * 1.15 * 10) / 10;
-  
-  if (odNearest && odTarget) {
-    return Math.round(table[nearestDn] * (odTarget / odNearest));
-  }
-  return table[nearestDn] || 50;
+  return ASME_LENGTHS[type]?.[dn] ?? null;
 }
 
-// FIX 1: Utvidet normalisering med alle varianter fra Hydro/DVALIN-tegningene
+/** [FASE 6-FIKS] Største ende av «DN80xDN150». Overganger følger den største enden i standarden. */
+export const largestDN = (size) => Math.max(0, ...String(size || "").split(/\s*[x×]\s*/i).map((v) => parsePrimaryDN(v) || 0)) || null;
+
+// FIX 1: Utvidet normalisering med alle varianter som er sett på tegninger
 export function normalizeComponentName(name) {
-  const n = (name || '').toUpperCase().replace(/\s+/g, ' ');
+  const n = String(name || '').toUpperCase().replace(/\s+/g, ' ');
+
+  // [FASE 6-FIKS] 6z: navnet på delen går foran ordet for det den sitter på.
+  if (/^(GASKET|GSK|STUD|BOLT|STB)\b/.test(n)) return 'Fastener';
+  if (/\bPIPE\b.*\b(SUPPORT|CLAMP|SHOE|HANGER|GUIDE)\b/.test(n)) return 'Support';
+  if (/\bPIPE (END )?CAP\b/.test(n)) return 'Cap';
+  if (/\bPIPE NIPPLE\b/.test(n)) return 'Nipple';
 
   if (n.includes('ELBOW') || n.includes('BEND') || n.includes('ELB ')) return 'Bend';
   if (n === 'BLINDNAV') return 'Blindnav'; // [FASE 5-FIKS] endenav, ikke blindflens
   if (n.includes('SPECT') || n.includes('BLIND')) return 'Spectacle Blind';
   if (n.includes('FLANGE') || n.includes('FLG')) return 'Flange';
 
-  // FIX: Alle ventilvarianter fra DVALIN-tegningene
+  // FIX: Alle ventilvarianter som er sett på tegninger
   if (
     n.includes('VALVE') || n.includes('BLOCK') ||
     n.includes('PSV') || n.includes('PRV') || n.includes('SRV') ||
@@ -55,10 +53,10 @@ export function normalizeComponentName(name) {
     n.includes('CHECK') || n.includes('BUTTERFLY') || n.includes('NEEDLE')
   ) return 'Valve';
 
-  if (n.includes('PIPE') || n.includes('PIP ') || n.includes('PIP\n')) return 'Pipe';
+  if (n.includes('PIPE') || n.trim() === 'PIP' || n.includes('PIP ') || n.includes('PIP\n')) return 'Pipe';
   if (n.includes('WELDLET') || n.includes('OLET') || n.includes('WOL')) return 'Weldlet';
   if (n.includes('REDUCER') || n.includes('SWAGE') || n.includes('RED CON') || n.includes('RED ECC')) return 'Reducer';
-  if (n.includes('TEE')) return 'Tee';
+  if (n.replace(/STEEL/g, '').includes('TEE')) return 'Tee';
   if (n.includes('NIPPLE')) return 'Nipple';
   if (n.includes('DRIP')) return 'Drip Ring';
   // [FASE 2b.1-FIKS] 3: 'FASTENER' lagt til for idempotens – normalizeComponentName('Fastener')
@@ -134,8 +132,8 @@ export function placeShortOffset(comp, origin, direction, incomingZ) {
   const dir = comp.direction || direction;
   const vec = getVector(dir) || [1,0,0];
   // [FASE 2b-FIKS] 1d: delt parsePrimaryDN i stedet for lokal regex – se parseUtils.js.
-  const dn = parsePrimaryDN(comp.size_dn_nps) || 100;
-  const dist = estimateComponentLength(comp.component, dn);
+  // [FASE 6-FIKS] 6t: lest lengde går foran tabellen, og ukjent størrelse gir ingen lengde.
+  const dist = Number(comp.length_mm) > 0 ? Number(comp.length_mm) : estimateComponentLength(comp.component, largestDN(comp.size_dn_nps)) ?? 0;
   const isHorizontal = HORIZONTAL_DIRS.includes(normalizeDirKey(dir));
   const startZ = isHorizontal ? incomingZ : oz;
   const endZ = isHorizontal ? incomingZ : oz + vec[2]*dist;
@@ -425,8 +423,78 @@ export function buildExpectedCountsChecklist(lomItems) {
   return lines.length > 0 ? `\n${lines.join("\n")}\n` : "";
 }
 
+const addReason = (c, reason) => ({ ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), reason] });
+const refOf = (v) => { const raw = String(v ?? '').trim(), branch = /^BRANCH:/i.test(raw); return { branch, id: branch ? raw.slice(7).trim() : raw }; };
+
+/** [FASE 6-FIKS] 6u: id-er som tekst, én del per id, og ingen kobling som er gjettet uten at det synes. */
+export function linkRoute(items) {
+  const count = new Map();
+  items.forEach((c) => { const id = refOf(c.id).id; if (id) count.set(id, (count.get(id) || 0) + 1); });
+  const used = new Set(), latest = new Map();
+  const unique = (base) => { let id = base; while (used.has(id) || (id !== base && count.has(id))) id += "'"; used.add(id); return id; };
+  let previous = null;
+  const out = items.map((c, index) => {
+    const own = refOf(c.id).id, ref = refOf(c.connects_from), row = { ...c };
+    const reasons = [];
+    if (/^START$/i.test(ref.id)) row.connects_from = 'START';
+    else if (!ref.id) {
+      row.connects_from = previous ?? 'START';
+      if (previous) reasons.push('Koblingen er ikke lest. Delen er satt etter raden over');
+    } else if (ref.id === own && !latest.has(own)) {
+      row.connects_from = 'START';
+      reasons.push('Delen er koblet til seg selv. Kontroller koblingen');
+    } else {
+      if (!count.has(ref.id)) {
+        if (index) reasons.push(`Delen er koblet til nr. ${ref.id}, som ikke finnes`);
+      } else if (count.get(ref.id) > 1) reasons.push(`Delen er koblet til nr. ${ref.id}, men det nummeret står på flere deler`);
+      const to = latest.get(ref.id) ?? ref.id;
+      row.connects_from = !index && !count.has(ref.id) ? 'START' : ref.branch ? `BRANCH:${to}` : to;
+    }
+    let base = own || String(index + 1);
+    while (!own && count.has(base)) base += "'";
+    row.id = unique(base);
+    if (own && count.get(own) > 1) reasons.push(`Nummer ${own} står på flere deler i svaret fra AI. Kontroller koblingen`);
+    if (own) latest.set(own, row.id);
+    previous = row.id;
+    return reasons.reduce(addReason, row);
+  });
+  // En ring har ingen start. Den åpnes ved første del, og det synes.
+  const byId = new Map(out.map((c, i) => [c.id, i])), parentOf = (c) => out[byId.get(refOf(c.connects_from).id)];
+  out.forEach((c, i) => {
+    const seen = new Set([c]);
+    for (let p = parentOf(c); p; p = parentOf(p)) {
+      if (p === out[i]) { out[i] = addReason({ ...out[i], connects_from: 'START' }, 'Koblingene går i ring, så starten er ukjent'); return; }
+      if (seen.has(p)) return;
+      seen.add(p);
+    }
+  });
+  return out;
+}
+
+const NO_LENGTH_NEEDED = new Set(['Support', 'DeckPenetration', 'Fastener', 'ReinforcingPad', 'WearPlate', 'Bracing', 'KOBLING']);
+const FOLLOWS = new Set(['Bend', 'Support', 'DeckPenetration', 'Weldlet', 'Instrument']);
+/** [FASE 6-FIKS] 6u: uten lest retning følger delen røret den henger på. Kan det ikke avgjøres, er retningen ukjent. */
+function fillDirections(items) {
+  const byId = new Map(items.map((c) => [c.id, c]));
+  const skewed = (c) => c.component === 'Pipe' && c.skew && Object.values(c.skew).filter((v) => Number(v) > 0).length > 1;
+  const wayOut = (c, seen = new Set()) => {
+    if (!c || seen.has(c)) return null;
+    seen.add(c);
+    if (c.component === 'Bend') return parseBendParts(c.direction)?.[1] || null;
+    if (!['Support', 'DeckPenetration', 'Weldlet', 'Instrument'].includes(c.component) && getVector(c.direction)) return c.direction;
+    return refOf(c.connects_from).branch ? null : wayOut(byId.get(refOf(c.connects_from).id), seen);
+  };
+  return items.map((c) => {
+    if (c.component === 'Bend' || skewed(c) || getVector(c.direction)) return c;
+    const from = refOf(c.connects_from), way = from.branch ? null : wayOut(byId.get(from.id));
+    if (FOLLOWS.has(c.component)) return way && c.component !== 'Weldlet' ? { ...c, direction: way } : { ...c, direction: c.direction || null };
+    if (way) return c.component === 'Pipe' ? addReason({ ...c, direction: way }, 'Retningen er ikke lest. Modellen følger delen foran') : { ...c, direction: way };
+    return addReason({ ...c, direction: null, _noDirection: true }, 'Retningen er ikke lest, så delen har ikke riktig plass i modellen');
+  });
+}
+
 // FIX 3: Sanitizer som flagger mistenkelige runda tall og kryssjekker MTO
-export function sanitizeRouteGeometry(routeItems, lomItems = null) {
+export function sanitizeRouteGeometry(routeItems, lomItems = null, { link = true } = {}) {
   if (!routeItems || routeItems.length === 0) return [];
 
   // [FASE 2a-FIKS] B1: canonicalSizeKey på MTO-siden, slik at _mtoSuggestion_mm også
@@ -446,9 +514,10 @@ export function sanitizeRouteGeometry(routeItems, lomItems = null) {
 
   const SUSPICIOUS = new Set([100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3000]);
   const sanitized = [];
-  let prevValidDir = "E";
+  const linked = link ? linkRoute(routeItems) : routeItems;
+  const hasNext = new Set(linked.map((c) => refOf(c.connects_from).id));
 
-  routeItems.forEach((comp, index) => {
+  linked.forEach((comp) => {
     let cleanComp = { ...comp };
     const type = normalizeComponentName(cleanComp.component || '');
     // [FASE 2b-FIKS] 1c: persister normalisert navn slik at PLACERS-oppslag
@@ -458,14 +527,7 @@ export function sanitizeRouteGeometry(routeItems, lomItems = null) {
     // [FASE 2b-FIKS] 1d: delt parsePrimaryDN i stedet for replace(/[^0-9]/g,''), som på
     // multi-size-strenger som "DN250xDN80" slo sammen sifrene til 25080 og ga en
     // fabrikkert lengde via estimateComponentLength sin nærmeste-DN-interpolasjon.
-    const dn = parsePrimaryDN(cleanComp.size_dn_nps) || 100;
-    const asmeLen = estimateComponentLength(type, dn);
-
-    if (cleanComp.direction) {
-      prevValidDir = cleanComp.direction;
-    } else {
-      cleanComp.direction = prevValidDir;
-    }
+    const asmeLen = estimateComponentLength(type, largestDN(cleanComp.size_dn_nps)); // [FASE 6-FIKS] 6t
 
     if (type === 'Pipe') {
       let aiLen = Number(cleanComp.length_mm) || 0;
@@ -499,7 +561,12 @@ export function sanitizeRouteGeometry(routeItems, lomItems = null) {
     } else {
       const aiLen = Number(cleanComp.length_mm);
       // [FASE 5-FIKS] Et rundt tall er et ekte mål når AI har skrevet av måltallet på tegningen.
-      if (aiLen && aiLen > 0 && (!SUSPICIOUS.has(aiLen) || Number(cleanComp.dimension_text) === aiLen)) {
+      if (type === 'Instrument') {
+        // [FASE 6-FIKS] 6u: et instrument er et merke uten lengde. Er det målt, mangler ruten det stykket.
+        if (aiLen > 0) cleanComp = addReason(cleanComp, `Instrumentet er målt til ${aiLen} mm, men er bare et merke i modellen. Legg inn et rør med den lengden hvis det står i røret`);
+        cleanComp.length_mm = null;
+        cleanComp._lengthSource = 'marker';
+      } else if (aiLen && aiLen > 0 && (!SUSPICIOUS.has(aiLen) || Number(cleanComp.dimension_text) === aiLen)) {
         cleanComp._lengthSource = 'AI_vision';
       } else if (ASME_LENGTHS[type]) {
         cleanComp.length_mm = asmeLen;
@@ -518,37 +585,35 @@ export function sanitizeRouteGeometry(routeItems, lomItems = null) {
         // scoreEngine) aldri kan forveksle dette med en reell målt/estimert lengde.
         cleanComp.length_mm = null;
         cleanComp._lengthSource = 'marker';
+        // [FASE 6-FIKS] 6u: en sil eller kompensator midt i røret har lengde. Er den ikke lest, må det synes.
+        if (!NO_LENGTH_NEEDED.has(type) && (aiLen > 0 || hasNext.has(String(cleanComp.id)))) cleanComp._needsLengthReview = true;
       }
-    }
-
-    if (!cleanComp.id) cleanComp.id = String(index + 1);
-    if (index === 0) {
-      cleanComp.connects_from = "START";
-    } else if (!cleanComp.connects_from || cleanComp.connects_from === "START") {
-      cleanComp.connects_from = sanitized[index - 1]?.id || "START";
     }
 
     sanitized.push(cleanComp);
   });
 
-  return sanitized;
+  return link ? fillDirections(sanitized) : sanitized;
 }
 
-// NY FUNKSJON: Validering av dimension_text
+/** [FASE 6-FIKS] 6u: tallet i en måltekst. `sum` når det er flere med pluss mellom. Null når teksten ikke er et rent mål. */
+export function readDimension(text) {
+  const parts = String(text ?? '').replace(/[\s\u00a0]|mm/gi, '').split('+');
+  // «1,200» og «1.200» er 1200. Ett mål på en tegning i mm har ikke tre desimaler.
+  const values = parts.map((p) => (/^\d+(?:[.,]\d{1,2})?$/.test(p) ? Number(p.replace(',', '.')) : /^\d{1,3}(?:[.,]\d{3})+$/.test(p) ? Number(p.replace(/[.,]/g, '')) : NaN));
+  return values.every(Number.isFinite) ? { mm: values.reduce((n, v) => n + v, 0), sum: values.length > 1 } : null;
+}
+
+// Validering av dimension_text. [FASE 6-FIKS] 6u: bare et helt tall kan overstyre lengden, og det synes på raden.
 export function validateDimensionText(components) {
-  return components.map(comp => {
-    if (comp.dimension_text && comp.length_mm) {
-      const parsed = parseInt(comp.dimension_text);
-      if (!isNaN(parsed) && Math.abs(parsed - Number(comp.length_mm)) > 1) {
-        console.warn(`⚠️ MISMATCH: dimension_text="${comp.dimension_text}" (${parsed}) ≠ length_mm=${comp.length_mm} på ${comp.component} ${comp.size_dn_nps}`);
-        return {
-          ...comp,
-          length_mm: parsed, // Stol på det AI-en faktisk leste
-          _dimensionMismatch: true,
-          confidence: Math.min(comp.confidence || 1, 0.5)
-        };
-      }
-    }
-    return comp;
+  return components.map((comp) => {
+    if (!comp?.dimension_text) return comp;
+    const read = readDimension(comp.dimension_text), length = Number(comp.length_mm);
+    if (!(length > 0)) return comp;
+    if (!read) return Number.isFinite(Number.parseInt(comp.dimension_text, 10)) ? addReason(comp, `Måltallet på tegningen er lest som «${String(comp.dimension_text).slice(0, 30)}», og lengden som ${length} mm`) : comp;
+    const clean = { ...comp, dimension_text: String(read.mm) };
+    const out = read.sum ? addReason(clean, `Lengden er summen av ${String(comp.dimension_text).slice(0, 30)}`) : clean;
+    if (Math.abs(read.mm - length) <= 1) return out;
+    return addReason({ ...out, length_mm: read.mm, _dimensionMismatch: true, confidence: Math.min(comp.confidence || 1, 0.5) }, `Måltallet er lest som ${read.mm}, men lengden som ${length} mm. Modellen bruker måltallet`);
   });
 }

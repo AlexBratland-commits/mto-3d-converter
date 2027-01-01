@@ -71,6 +71,6 @@ F6 løses ved at App.jsx sender primær-DN til STEP-eksporten.
 | PCF, syntetisk: rør 1000 + 45°-bend R305 + rør: vinkel, buens radius | 45°, 305 mm ± 0,1 |
 | PCF i tommer (`UNITS-BORE INCH`, 8 / 0.75) | DN200 / DN20 |
 | PCF: tee med gren, olet midt på rør, pakning mellom flenser | én sammenhengende rute, 0 brudd |
-| `testdata/ISO6_TEST.pcf` gir samme resultat som før | ja |
+| `testdata/gammel-dialekt.pcf` gir samme resultat som før | ja |
 | STEP fra PCF åpnes i CAD-kjerne; alle solider gyldige, OD 219,1 | ja |
 | `npm test` og `npm run build` | grønn |
