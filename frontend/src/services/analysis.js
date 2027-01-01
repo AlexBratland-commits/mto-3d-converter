@@ -138,15 +138,23 @@ const droppedParts = (before, after) => {
   const count = (list) => list.reduce((m, c) => m.set(`${c.component} ${c.size_dn_nps || ""}`.trim(), (m.get(`${c.component} ${c.size_dn_nps || ""}`.trim()) || 0) + 1), new Map()), now = count(after);
   return [...count(before)].map(([k, n]) => [k, n - (now.get(k) || 0)]).filter(([, n]) => n > 0).map(([k, n]) => `${n} × ${k}`);
 };
+// [FASE 10-FIKS] 10e: en støtte på samme rør er ikke flyttet om koblingen er skrevet som gren.
+const valueOf = (c, k) => (k === "connects_from" && ["Support", "DeckPenetration"].includes(c.component) ? plain(c[k]).replace(/^BRANCH:/, "") : plain(c[k]));
 export const markChanges = (before, after) => after.map((c) => {
   if (c._lengthSource === "coordinates") return c; // har sin egen forklaring
   const old = before.find((x) => String(x.id) === String(c.id) && x.component === c.component);
   // [FASE 8-FIKS] 8c: alt som flytter eller endrer delen, ikke bare lengden.
-  const changed = old ? Object.entries(CHANGES).filter(([k]) => plain(old[k]) !== plain(c[k])).map(([k, name]) => `${name} er endret fra ${plain(old[k]) || "ukjent"} til ${plain(c[k]) || "ukjent"}`) : [];
+  const changed = old ? Object.entries(CHANGES).filter(([k]) => valueOf(old, k) !== valueOf(c, k)).map(([k, name]) => `${name} er endret fra ${plain(old[k]) || "ukjent"} til ${plain(c[k]) || "ukjent"}`) : [];
   if (old && !changed.length) return c;
   const what = old ? changed.join(", ") : "Delen ble lagt til";
   return { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `${what} i ny gjennomgang. Kontroller mot tegningen`] };
 });
+
+/** [FASE 10-FIKS] 10e: endringene i det AI leste, satt på delene i modellen. Rør koden selv har delt eller kortet, er ikke endret. */
+const withChanges = (first, next) => {
+  const noted = new Map(markChanges(first.ordered, next.ordered).map((c, i) => [String(c.id), (c._reviewReasons || []).slice((next.ordered[i]._reviewReasons || []).length)]));
+  return next.base.map((c) => { const own = noted.get(String(c.id)); return own?.length && c._lengthSource !== "coordinates" ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), ...own] } : c; });
+};
 
 /** AI finner topologien. Mål, plassering og avvik beregnes deterministisk. */
 export async function analyzeRoute({ images, apiKey, model, orientation, customStandards, ocrTexts = [], lomItems = [], facts = {}, origin = { x: 0, y: 0, z: 0 }, onProgress = () => {}, zoomIn = null, words = [] }) {
@@ -170,7 +178,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const unplaced = result.components.filter((c) => c._unplaced).length;
     const checked = checkStructure(result.components, lom);
     const structure = { ...checked, hints: [...checked.hints, ...cutHints(cutFindings(result.components, answer.json?.endpoints, lom))] }; // [FASE 6-FIKS] 6o
-    return { ...answer, observed, dims, base, result, ends, structure, guessed, unplaced, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0), extra: lom.length ? result.extraIssues.reduce((n, i) => n + i.extra, 0) : 0 };
+    return { ...answer, observed, dims, ordered, base, result, ends, structure, guessed, unplaced, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0), extra: lom.length ? result.extraIssues.reduce((n, i) => n + i.extra, 0) : 0 };
   };
   let run = build(await ask(prompt, "MTO 3D - Rute"));
   if (!run) throw new Error("Modellen fant ingen komponenter på tegningen. Prøv en annen modell, eller kontroller at riktig side er valgt.");
@@ -193,7 +201,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     }
   }
   if (run !== first) {
-    run = { ...run, base: markChanges(first.base, run.base), second: true };
+    run = { ...run, base: withChanges(first, run), second: true };
     run.result = mergeSafely(lom, run.base, origin);
   }
   // [FASE 6-FIKS] Støtter og gjennomføringer uten mål får et eget, kort spørsmål. Resten av modellen røres ikke.
@@ -257,7 +265,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   diagnostics.drawingNotes = notes;
   diagnostics.info = [...info, ...listLengthInfo(components), ...doubleMeasureInfo(components)]; // [FASE 10-FIKS] 10a
   diagnostics.endpoints = endpoints; // kontrollen gjøres på nytt når en lengde rettes i tabellen
-  const dropped = run !== first && !lom.length ? droppedParts(first.base, run.base) : []; // [FASE 8-FIKS] 8c
+  const dropped = run !== first && !lom.length ? droppedParts(first.ordered, run.ordered) : []; // [FASE 8-FIKS] 8c
   if (dropped.length) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `Den nye gjennomgangen tok bort ${dropped.join(", ")}. Kontroller at det ikke står på tegningen.`];
   if (truncated) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, "Svaret fra modellen ble kuttet. Komponenter kan mangle."];
   if (dims.unmatched) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `${dims.unmatched} rørlengder finnes ikke som måltall på tegningen. Se radene merket «Kontroller».`];

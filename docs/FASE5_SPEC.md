@@ -535,3 +535,9 @@ PASS: tester for hvert punkt, også at ingenting endres når bevisene mangler el
 - En plugg får lengde bare når 10a viser at målet på røret har den med. Ellers er den et merke som før.
 - Er delen lest på tegningen med et annet mål enn i listen (over 1 mm), flagges den. Modellen bruker tegningen.
 - PASS: prøvetegningene 02, 03, 04 og 07 gir fasitens endepunkter uten merkede flenser og ventiler også når AI ikke leser målene på delene. Lister uten slike lengder gir samme modell som før.
+
+## 10e Ny gjennomgang melder bare det AI leste ulikt
+- 10a deler rørene ved støttene tidligere enn før. Delingen ble derfor meldt som endringer i ny gjennomgang.
+- Sammenligningen bruker nå avlesningene slik de var før koden delte eller kortet rørene. Det gjelder også deler som forsvant.
+- En støtte eller gjennomføring på samme rør er ikke flyttet selv om koblingen er skrevet som gren.
+- PASS: får støttene mål først i ny gjennomgang, merkes ingen rør, støtter eller bend som endret. En lengde, retning eller del AI leste ulikt, flagges som før.

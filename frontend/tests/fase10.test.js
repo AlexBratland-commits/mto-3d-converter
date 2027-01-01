@@ -10,10 +10,11 @@ import { classifyPage, extractDimensions } from "../src/services/pdfTextLayer.js
 const row = (component, dn, mm = null, quantity = 1) => ({ component, size_dn_nps: dn, quantity, length_mm: mm });
 const at = (id, x, y, z) => ({ component_id: id, at: id === "1" ? "start" : "end", east: 1000 + x, north: 2000 + y, el: 500 + z });
 const chain = (parts) => parts.map(([component, size_dn_nps, direction, length_mm = null, from], i) => ({ id: String(i + 1), connects_from: from || (i ? String(i) : "START"), component, size_dn_nps, direction, length_mm, dimension_text: length_mm ? String(length_mm) : null, confidence: 0.9 }));
-async function run(components, endpoints, lomItems) {
+async function run(answers, endpoints, lomItems) {
+  const queue = Array.isArray(answers[0]) ? [...answers] : [answers];
   const old = [globalThis.fetch, globalThis.window, console.warn];
   globalThis.window = { location: { origin: "http://x" } }; console.warn = () => {};
-  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ components, endpoints }) }, finish_reason: "stop" }] }), { headers: { "content-type": "application/json" } });
+  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ components: queue.length > 1 ? queue.shift() : queue[0], endpoints }) }, finish_reason: "stop" }] }), { headers: { "content-type": "application/json" } });
   try { return await analyzeRoute({ images: [], apiKey: "x", model: "m", lomItems, facts: {} }); } finally { [globalThis.fetch, globalThis.window, console.warn] = old; }
 }
 const end = (out, id) => { const c = out.components.find((x) => String(x.id) === id); return [c.end_x, c.end_y, c.end_z].map((v) => Math.round(v)); };
@@ -125,6 +126,20 @@ test("Fase 10d: usikker eller ulik lengde i listen brukes ikke, og uenighet flag
   assert.equal(used([row("Flange", "DN80", 24)]), undefined);
   const [c] = withListLengths([{ ...flange, _lengthSource: "AI_vision", length_mm: 34 }], [row("Flange", "DN100", 24)]);
   assert.ok(c.length_mm === 34 && /34 mm, men materiallisten har 24 mm/.test(c._reviewReasons[0]));
+});
+
+test("Fase 10e: støttemål lest i ny gjennomgang er ikke en endring av rørene", async () => {
+  const read = (offset_mm, length = 1630) => {
+    const list = chain([["Pipe", "DN100", "E", length], ["Bend", "DN100", "E-to-N"], ["Pipe", "DN100", "N", 1420]]);
+    return [...list, { id: "9", connects_from: offset_mm ? "1" : "BRANCH:1", component: "Support", size_dn_nps: "DN100", direction: "E", length_mm: null, offset_mm, confidence: 0.9 }];
+  };
+  const list = [row("Pipe", "DN100", 1478), row("Pipe", "DN100", 1268), row("90 Deg Elbow", "DN100"), row("Support", "DN100")], ends = [at("1", 0, 0, 0), at("3", 1630, 1420, 0)];
+  const changed = (out) => out.components.flatMap((c) => c._reviewReasons || []).filter((r) => /i ny gjennomgang/.test(r));
+  const out = await run([read(null), read(700)], ends, list);
+  assert.equal(out.components.find((c) => c.component === "Support").start_x, 700);
+  assert.deepEqual(changed(out), []);
+  // Et mål AI leste ulikt, skal fortsatt synes, på begge sider av støtten.
+  assert.deepEqual([...new Set(changed(await run([read(null, 1680), read(700)], ends, list)))], ["Lengden er endret fra 1680 til 1630 i ny gjennomgang. Kontroller mot tegningen"]);
 });
 
 const t = (str, x = 10, y = 10, angle = 0) => ({ str, x, y, width: str.length * 5, height: 8, angle });
