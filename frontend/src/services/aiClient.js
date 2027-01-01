@@ -2,6 +2,7 @@
    [FASE 3b] Ett sted for OpenRouter-kall, så feil- og avkuttings-
    håndtering er lik for alle lesninger.
    ================================================================ */
+import { isNewOpenAI } from "./models.js";
 import { parseAnswer } from "./parseUtils.js";
 
 const URL_CHAT = "https://openrouter.ai/api/v1/chat/completions";
@@ -14,12 +15,12 @@ export async function callVision({ apiKey, model, system, prompt, images, maxTok
   const content = [{ type: "text", text: prompt }];
   images.forEach((img) => {
     if (img.label) content.push({ type: "text", text: img.label });
-    content.push({ type: "image_url", image_url: { url: img.dataUrl, detail: "high" } });
+    content.push({ type: "image_url", image_url: { url: img.dataUrl, detail: isNewOpenAI(model) ? "auto" : "high" } /* [FASE 9-FIKS] */ });
   });
   const body = {
     model,
     messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content }],
-    max_tokens: maxTokens, temperature: 0.05,
+    max_tokens: maxTokens, ...(isNewOpenAI(model) ? {} : { temperature: 0.05 }), // [FASE 9-FIKS]
   };
   // [FASE 5-FIKS] Avskrift av tabeller trenger lite tenketid. Sendes bare til modeller som er målt slik.
   if (effort && /gemini-(3|4|helium)|gpt-6/.test(model)) body.reasoning = { effort };

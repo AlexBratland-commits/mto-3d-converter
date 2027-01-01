@@ -496,3 +496,11 @@ Etter tre uavhengige gjennomganger av 9ee164a. Dette er hullene i vanlig kode. E
 Resultat i feilprøven (feil uten nytt varsel, før → etter): med liste og koordinater 80 av 169 → 30 av 154, bare liste 97 av 171 → 64 av 154, uten begge 142 av 171 → 94 av 154. Gale modeller som ble grønne: 16 → 1. Nevneren går ned fordi koden nå retter 15–17 av feilene selv.
 
 PASS: hvert punkt har test. Feil uten varsel går ned i feilprøven, og riktige avlesninger får ikke flere merkede rader. I nettleseren: streker utenfor flaten blir med i bildene som sendes, og vanlig ark gir samme fem bilder.
+
+
+# Fase 9: GPT-6.1 Terra som standardmodell
+Eieren av appen har valgt GPT Terra. Gemini 2.5 Flash Image fases ut.
+- Ny standard er `openai/gpt-6.1-terra`, satt på ett sted (`models.js`).
+- Nettlesere og prosjekter som har den gamle standarden lagret, går over til Terra. Andre valg røres ikke.
+- OpenAI-modeller fra GPT-5 og nyere får ikke `temperature`, fordi de ikke støtter den sammen med tenketid. Bildene sendes med `detail: auto`, så utsnittene ikke krympes. Andre modeller får det samme som før.
+- PASS: test av alle punktene, og i nettleseren sendes kallet til Terra også når den gamle standarden er lagret. Lesekvaliteten er IKKE målt her, det krever ekte AI-kall.

@@ -20,6 +20,7 @@ import CheckPanel from "./components/CheckPanel";
 import ValvePanel from "./components/ValvePanel";
 import DiagnosticsPanel from "./components/DiagnosticsPanel";
 import ProjectManager from "./components/ProjectManager";
+import { currentModel } from "./services/models";
 import { toView } from "./services/cadSegments";
 import { withPcfData } from "./services/pcfData";
 import PCFEksport from "./components/PCFEksport";
@@ -35,7 +36,7 @@ const Viewer3D = lazy(loadViewer);
 const EMPTY_DIAGNOSTICS = { lomIssues: [], extraIssues: [], pipeIssues: [], topologyWarnings: [], ruleWarnings: [], continuityIssues: [], reconciliationStatus: "unknown" };
 const readSetting = (key, fallback) => localStorage.getItem(`mto3d_${key}`) ?? fallback;
 const defaultSettings = () => ({
-  model: readSetting("model", "google/gemini-2.5-flash-image"),
+  model: currentModel(readSetting("model", "")), // [FASE 9-FIKS]
   orientation: readSetting("orientation", "elevation"),
   customStandards: readSetting("custom_standards", ""),
   useOCR: readSetting("use_ocr", "true") === "true",
@@ -194,7 +195,7 @@ export default function App() {
     setComponents(proj?.data?.aiComponents || proj?.data?.pcfComponents || null);
     setDiagnostics({ ...EMPTY_DIAGNOSTICS, ...savedDiagnostics });
     setResultLom(savedLom || proj?.data?.mtoComponents || []);
-    setSettings({ ...defaultSettings(), ...Object.fromEntries(Object.entries(proj?.settings || {}).filter(([k, v]) => (k in SETTING_STORAGE || k === "company") && v !== undefined)), ...(created ? { company: settings.company } : {}) });
+    setSettings({ ...defaultSettings(), ...Object.fromEntries(Object.entries(proj?.settings || {}).filter(([k, v]) => (k in SETTING_STORAGE || k === "company") && v !== undefined).map(([k, v]) => [k, k === "model" ? currentModel(v) : v])), /* [FASE 9-FIKS] */ ...(created ? { company: settings.company } : {}) });
     setAsmeOn(proj?.settings?.asmeOn ?? true);
     setShowDimensions(proj?.settings?.showDimensions ?? false);
   };

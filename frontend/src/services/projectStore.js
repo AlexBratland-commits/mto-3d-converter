@@ -2,6 +2,7 @@
    projectStore.js — localStorage-based project persistence
    ================================================================ */
 
+import { currentModel } from "./models.js"; // [FASE 9-FIKS]
 import { loadWords, mergeWords, wordsFor } from "./dictionary.js";
 
 const PROJECTS_KEY = "mto3d_projects";
@@ -51,7 +52,7 @@ function _defaultSettings() {
   return {
     asmeOn: true,
     showDimensions: false,
-    model: localStorage.getItem("mto3d_model") || "google/gemini-2.5-flash-image",
+    model: currentModel(localStorage.getItem("mto3d_model")),
     orientation: localStorage.getItem("mto3d_orientation") || "elevation",
     customStandards: localStorage.getItem("mto3d_custom_standards") || "",
   };
