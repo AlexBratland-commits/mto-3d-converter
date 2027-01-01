@@ -74,7 +74,8 @@ Object.entries(fasit).forEach(([name, answer]) => {
     }
     assert.deepEqual(diagnostics.drawingNotes, answer.varsler);
     assert.deepEqual([diagnostics.lomIssues, diagnostics.extraIssues, diagnostics.continuityIssues], [[], [], []]);
-    assert.deepEqual([diagnostics.pipeIssues, diagnostics.topologyWarnings, diagnostics.reconciliationStatus], [[], [], components.some((c) => reviewReasons(c).length) ? "deviation" : "safe"]); // [FASE 6-FIKS] 6r: åpne rader holder den gul
+    assert.deepEqual([diagnostics.pipeIssues, diagnostics.topologyWarnings, diagnostics.reconciliationStatus], [[], [], components.some((c) => reviewReasons(c).length) ? "deviation" : diagnostics.unproven ? "unchecked" : "safe"]); // [FASE 6-FIKS] 6r: åpne rader holder den gul
+    assert.equal(!!diagnostics.unproven, ["1-to-bend", "2-t-stykke-og-olet"].includes(name), diagnostics.unproven); // [FASE 8-FIKS] 8e: rør uten koordinater i begge ender
     if (answer.pakning_mm) assert.ok(components.filter((c) => c._gasket_mm).every((c) => c._gasket_mm === answer.pakning_mm));
     checkPcf(toPcf(data).text, answer);
     checkStep(toStep(withPcfData(components, { rows: read.mto })).text);

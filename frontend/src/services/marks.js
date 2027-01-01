@@ -129,7 +129,7 @@ export const readNumbers = (marks, components = []) => new Map((Array.isArray(ma
 
 /** Utsnitt rundt et punkt på tegneflaten. Hele dimensjonslinjen skal med, så det er bredt. */
 export function regionAround(place, area) {
-  const w = area.w * 0.6, h = area.h * 0.5, clamp = (v, max) => Math.min(Math.max(v, 0), max);
+  const w = Math.min(area.w * 0.6, 0.42), h = Math.min(area.h * 0.5, 0.43), /* [FASE 8-FIKS] 8a: like skarpt når flaten er utvidet */ clamp = (v, max) => Math.min(Math.max(v, 0), max);
   return { x: area.x + clamp(place.x * area.w - w / 2, area.w - w), y: area.y + clamp(place.y * area.h - h / 2, area.h - h), w, h };
 }
 
@@ -168,19 +168,22 @@ export function placeMark(components, id, mm, from = "start") {
 }
 
 /** [FASE 6-FIKS] Et rundt tall som er skrevet av og passer med kapplengden, er ikke gjettet. */
-export const isGuess = (r) => !!r._suspiciousLength && !(r._cutOk && Number(r.dimension_text) === Number(r.length_mm));
+export const isGuess = (r) => !!r._suspiciousLength && !((r._cutOk || r._onDrawing) && Number(r.dimension_text) === Number(r.length_mm)); // [FASE 8-FIKS] 8b: eller står i PDF-teksten
+/** [FASE 8-FIKS] 8b: AI har gitt en lengde uten å skrive av tallet, og ingenting annet bekrefter den. */
+export const isUnwritten = (r) => !!r._unwritten && !r._cutOk && !r._onDrawing && !isGuess(r) && !["coordinates", "ASME_estimate"].includes(r._lengthSource);
 
 /** Hvorfor en rad må kontrolleres. Tabellen og kontrollisten bruker samme svar. */
 export const reviewReasons = (r) => [
   ...(r._reviewReasons || []),
   ...(r._needsLengthReview ? ["Lengde mangler eller er usannsynlig"] : []),
   ...(isGuess(r) ? ["Rundt tall, kan være gjettet av modellen"] : []),
+  ...(isUnwritten(r) ? ["Måltallet er ikke skrevet av fra tegningen, så lengden kan være gjettet"] : []),
 ];
 
 /** Et mål som ikke er lest, kan ikke godkjennes. Det må skrives inn. */
 export const canApprove = (c) => !c._unplaced && !c._estimatedLength && (c._lengthSource !== "ASME_estimate" || (c._reviewReasons || []).some((r) => /ytterste flensen/.test(r))) && !(c._reviewReasons || []).some((r) => /standardmål|anslag|ingen lengde|har ikke riktig plass|ikke plassert$/i.test(r)) && !c._missingLeg && !c._needsLengthReview && !(c.component === "Pipe" && !(Number(c.length_mm) > 0));
 export function approve(components, id) {
-  return components.map((c) => { if (String(c.id) !== String(id) || !canApprove(c)) return c; const { _suspiciousLength: _s, ...rest } = c; return { ...rest, _needsReview: false, _reviewReasons: [], _approved: true }; });
+  return components.map((c) => { if (String(c.id) !== String(id) || !canApprove(c)) return c; const { _suspiciousLength: _s, _unwritten: _u, ...rest } = c; return { ...rest, _needsReview: false, _reviewReasons: [], _approved: true }; });
 }
 
 export const getPlacesPrompt = (components, ids) => {

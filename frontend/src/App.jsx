@@ -359,7 +359,7 @@ export default function App() {
           <>
             <DiagnosticsPanel diagnostics={diagnostics} />
             {/* [FASE 6-FIKS] */}
-            <CheckPanel key={`${diagnostics.pageKey}${diagnostics.builtAt}`} components={components} onChange={editComponents} getSource={() => sources.current.get(diagnostics.pageKey)} places={diagnostics.places} onPlaces={(places) => setDiagnostics((d) => ({ ...d, places }))} apiKey={apiKey} model={settings.model} />
+            <CheckPanel key={`${diagnostics.pageKey}${diagnostics.builtAt}`} components={components} onChange={editComponents} getSource={() => sources.current.get(diagnostics.pageKey)} area={diagnostics.area} places={diagnostics.places} onPlaces={(places) => setDiagnostics((d) => ({ ...d, places }))} apiKey={apiKey} model={settings.model} />
             <div className="insulation-bar">
               {insulation.thicknesses.length > 0 ? (
                 <>

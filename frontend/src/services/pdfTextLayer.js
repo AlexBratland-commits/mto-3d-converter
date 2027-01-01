@@ -304,9 +304,11 @@ export function mergeRotatedText(items) {
 export function extractDimensions({ items, width }) {
   const header = findMtoHeader(items);
   const limit = header ? header.pt.x - 10 : width;
-  const drawing = items.filter((i) => i.x < limit);
+  const drawing = items.filter((i) => i.x < limit), slanted = mergeRotatedText(drawing).filter((s) => /^\d{2,5}$/.test(s));
+  // [FASE 8-FIKS] 8b: uten kjent liste må tegningen selv vise at målene er tekst.
+  if (!header && slanted.length < 3) return [];
   const candidates = [
-    ...mergeRotatedText(drawing).filter((s) => /^\d{2,5}$/.test(s)),
+    ...slanted,
     ...drawing.filter((i) => i.angle === 0 && /^\d{3,5}(?:\s*MM)?$/i.test(i.str)).map((i) => i.str),
   ];
   return [...new Set(candidates.map((s) => parseInt(s, 10)))].filter((n) => n >= 10).sort((a, b) => a - b);
@@ -334,7 +336,7 @@ export function readPageDeterministic(content) {
     hasTextLayer: !!(mto && mto.length),
     mto,
     process: parseTitleBlock(content),
-    dimensions: mto ? extractDimensions(content) : [],
+    dimensions: extractDimensions(content), // [FASE 8-FIKS] 8b
     coordinates: extractCoordinates(content),
     annotations: content.annotations,
   };

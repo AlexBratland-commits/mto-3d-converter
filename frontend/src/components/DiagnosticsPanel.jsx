@@ -1,10 +1,11 @@
 /* Avviksrapport: hva i 3D-modellen som ikke stemmer med MTO eller geometrien. */
 export default function DiagnosticsPanel({ diagnostics }) {
-  const { lomIssues, extraIssues, pipeIssues = [], topologyWarnings, ruleWarnings, continuityIssues, drawingNotes = [], info = [], openRows = 0, reconciliationStatus } = diagnostics;
+  const { lomIssues, extraIssues, pipeIssues = [], sizeIssues = [], unproven = "", unlisted = false, topologyWarnings, ruleWarnings, continuityIssues, drawingNotes = [], info = [], openRows = 0, reconciliationStatus } = diagnostics;
   const groups = [
     ["Mangler i modellen", lomIssues.map((i) => `${i.missing} × ${i.component} ${i.size} (MTO ${i.expected}, funnet ${i.found})`)],
     ["Flere enn i MTO", extraIssues.map((i) => `${i.extra} × ${i.component} ${i.size}${i.found === undefined ? "" : ` (MTO ${i.expected ?? 0}, funnet ${i.found})`}. Dobbelttelling eller reelt tillegg?`)],
     ["Rørlengder", pipeIssues], // [FASE 6-FIKS] 6r
+    ["Størrelser", sizeIssues], // [FASE 8-FIKS] 8b
     ["Lest fra tegningen", drawingNotes],
     ["Topologi", topologyWarnings],
     ["Regler", ruleWarnings],
@@ -17,8 +18,9 @@ export default function DiagnosticsPanel({ diagnostics }) {
   if (!total) {
     return (
       <>
-        {openRows > 0 ? <p className="notice">{openRows} {openRows === 1 ? "rad i modellen må" : "rader i modellen må"} kontrolleres. Ellers stemmer modellen {reconciliationStatus === "unchecked" ? "med seg selv" : "med MTO"}.</p>
-          : reconciliationStatus === "safe" ? <p className="notice notice-ok">Modellen stemmer med MTO, og alle deler henger sammen.</p>
+        {openRows > 0 ? <p className="notice">{openRows} {openRows === 1 ? "rad i modellen må" : "rader i modellen må"} kontrolleres. Ellers stemmer modellen {unlisted || (reconciliationStatus === "unchecked" && !unproven) ? "med seg selv" : "med MTO"}.</p>
+          : reconciliationStatus === "safe" ? <p className="notice notice-ok">Modellen stemmer med MTO, og alle deler henger sammen. To mål som er byttet om på samme rette strekk, kan ikke oppdages ved regning.</p>
+            : unproven && !unlisted ? <p className="notice">Antall deler og rørlengder stemmer med MTO. {unproven}</p> // [FASE 8-FIKS] 8e
             : reconciliationStatus === "unchecked" ? <p className="notice">Delene henger sammen, men modellen er ikke kontrollert mot en materialliste.</p> : null}
         {more}
       </>

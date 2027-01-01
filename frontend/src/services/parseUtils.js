@@ -249,10 +249,10 @@ export function validateMTOPlausibility(items) {
   if (!Array.isArray(items)) return [];
   const warnings = [];
 
-  items.forEach((item) => {
+  items.forEach((item, index) => {
     const anomaly = getPipeLengthAnomalies(item);
     if (!anomaly) return;
-    warnings.push({ item_no: item.item_no, felt: 'length_mm', verdi: Number(item.length_mm), årsak: anomaly.reason });
+    warnings.push({ index, item_no: item.item_no, felt: 'length_mm', verdi: Number(item.length_mm), årsak: anomaly.reason });
   });
 
   return warnings;

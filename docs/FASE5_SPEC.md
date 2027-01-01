@@ -455,3 +455,44 @@ Kundene bruker egne ord og koder (for eksempel «PG 10»). Brukeren vet ikke all
 - Prosjektkopien tar med ordene prosjektet bruker, så den kan åpnes på en annen maskin uten at radene mister typen.
 
 PASS: hvert punkt i 7a til 7d har test. I nettleseren: ukjent ord, lagre uten forklaring, forklar senere, listen endres, bytt kunde, nytt prosjekt for samme kunde husker ordet.
+
+
+# Fase 8: færre stille lesefeil, uten flere AI-kall
+Etter tre uavhengige gjennomganger av 9ee164a. Dette er hullene i vanlig kode. Egne AI-kall for mål, en annen modell som kontrollør og strekelesing av skann er IKKE med her. De krever måling med ekte AI først.
+
+## 8a Hele tegningen blir sendt
+- Siden tegnes grovt opp og undersøkes. Ligger det lange skrå streker (rundt 30°) til høyre for eller under den vanlige tegneflaten, utvides utsnittene dit, med flere nærbilder, så skarpheten på et liggende ark er den samme. Brukeren får beskjed.
+- Ligger strekene der materiallisten pleier å stå, er oppsettet ukjent. Da leses listen fra hele arket, og OCR-kontrollen sies å mangle.
+- Starter tabellen lenger til venstre (lang loddrett linje), følger utsnittet for listen og OCR med.
+- Brukeren kan velge «Hele arket» selv. Vanlig ark gir nøyaktig samme utsnitt som før.
+- Svak blyant på hvitt ark regnes som blekk. Visningen under kontroll bruker samme flate som AI fikk.
+
+## 8b Mål og usikkerhet
+- Lengde uten avskrevet måltall flagges, med mindre tallet finnes i PDF-teksten eller kapplengden passer.
+- Avskrevet måltall uten lengde brukes, og flagges.
+- Rundt tall som er skrevet av og finnes i PDF-teksten, er ikke en gjetning.
+- Måltall fra PDF-teksten beholdes selv om listen har en ukjent overskrift, når minst tre skrå måltall finnes. Mål under 10 mm flagges ikke som ukjente, fordi listen over måltall ikke har dem.
+- Oppgir AI selv lav sikkerhet (under 0,5) på en del, flagges den.
+- Avvik mot koordinatene fra 8 til 30 mm meldes som et åpent punkt. Det utløser ikke et nytt AI-kall.
+- Overgang, T-stykke og olet sammenlignes også på den minste størrelsen når listen oppgir den.
+
+## 8c Ny gjennomgang
+- Flere deler enn listen teller som feil når koden avgjør om den nye gjennomgangen er bedre.
+- Endret retning, størrelse, kobling, skrå mål eller fall flagges, ikke bare endret lengde. Uten liste meldes deler som forsvant.
+- Etterlysning får id-ene på delene som finnes. Kandidater uten kjent del foran teller ikke med i antallet.
+
+## 8d To lesninger og OCR
+- Rader uten posisjonsnummer pares med den likeste raden. Trykklasse, schedule og vekt sammenlignes når begge har lest dem. Tvil i én av lesningene følger med, uansett hvilken som kom først.
+- Advarsler om urimelig lengde settes på riktig rad, også uten posisjonsnummer.
+- OCR-kontrollen godtar lister med DN-størrelser.
+
+## 8e Grønt betyr kontrollert
+- En rute lest med AI blir bare grønn når hvert rør ligger mellom to punkter med koordinater, eller er godkjent av et menneske. Ellers står det hvilke rør som ikke er kontrollert, og nedlasting krever bekreftelse.
+
+## 8f Måling og modell
+- `npm run feilprove` teller feil uten varsel på fasit-avlesningene. En test låser tallene, så de ikke kan bli dårligere i det stille.
+- Finnes AI-modellen ikke lenger hos OpenRouter, får brukeren beskjed om å velge en annen.
+
+Resultat i feilprøven (feil uten nytt varsel, før → etter): med liste og koordinater 80 av 169 → 30 av 154, bare liste 97 av 171 → 64 av 154, uten begge 142 av 171 → 94 av 154. Gale modeller som ble grønne: 16 → 1. Nevneren går ned fordi koden nå retter 15–17 av feilene selv.
+
+PASS: hvert punkt har test. Feil uten varsel går ned i feilprøven, og riktige avlesninger får ikke flere merkede rader. I nettleseren: streker utenfor flaten blir med i bildene som sendes, og vanlig ark gir samme fem bilder.

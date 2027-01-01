@@ -604,12 +604,14 @@ export function readDimension(text) {
   return values.every(Number.isFinite) ? { mm: values.reduce((n, v) => n + v, 0), sum: values.length > 1 } : null;
 }
 
+const MEASURED = new Set(['Pipe', 'Bend', 'Valve', 'Flange', 'Reducer', 'Nipple']);
 // Validering av dimension_text. [FASE 6-FIKS] 6u: bare et helt tall kan overstyre lengden, og det synes på raden.
 export function validateDimensionText(components) {
   return components.map((comp) => {
     if (!comp?.dimension_text) return comp;
     const read = readDimension(comp.dimension_text), length = Number(comp.length_mm);
-    if (!(length > 0)) return comp;
+    // [FASE 8-FIKS] 8b: et avskrevet mål skal ikke forsvinne fordi lengden er tom.
+    if (!(length > 0)) return read?.mm > 0 && MEASURED.has(normalizeComponentName(comp.component)) ? addReason({ ...comp, dimension_text: String(read.mm), length_mm: read.mm }, `Måltallet er lest som ${String(comp.dimension_text).slice(0, 30)}, men lengden var tom. Modellen bruker måltallet`) : comp;
     if (!read) return Number.isFinite(Number.parseInt(comp.dimension_text, 10)) ? addReason(comp, `Måltallet på tegningen er lest som «${String(comp.dimension_text).slice(0, 30)}», og lengden som ${length} mm`) : comp;
     const clean = { ...comp, dimension_text: String(read.mm) };
     const out = read.sum ? addReason(clean, `Lengden er summen av ${String(comp.dimension_text).slice(0, 30)}`) : clean;

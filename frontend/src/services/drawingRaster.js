@@ -60,10 +60,14 @@ export async function renderRegion(source, region = FULL, maxPx = TILE_PX) {
 }
 
 // [FASE 5-FIKS] Andel piksler som ikke er hvite. Et ark uten blekk er lest feil og skal ikke til AI.
-const MIN_INK = 0.002;
+const MIN_INK = 0.0003; // [FASE 8-FIKS] 8a: en tynn blyantskisse har under 0,002. En blank side har ingenting.
 export function inkShare({ data }) {
   let ink = 0;
-  for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 600) ink++;
+  // [FASE 8-FIKS] 8a: svak blyant er lysere enn 600, men tydelig mørkere enn arket rundt.
+  let paper = 0;
+  for (let i = 0; i < data.length; i += 4) paper = Math.max(paper, data[i] + data[i + 1] + data[i + 2]);
+  const limit = Math.max(600, paper - 75);
+  for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < limit) ink++;
   return data.length ? ink / (data.length / 4) : 0;
 }
 

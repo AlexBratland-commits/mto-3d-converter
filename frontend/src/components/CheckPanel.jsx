@@ -24,7 +24,7 @@ function MarkInput({ onPlace }) {
   );
 }
 
-export default function CheckPanel({ components, onChange, getSource, places, onPlaces, apiKey, model }) {
+export default function CheckPanel({ components, onChange, getSource, area, places, onPlaces, apiKey, model }) {
   const [picked, setPicked] = useState(null);
   const [image, setImage] = useState(null);
   const [state, setState] = useState("");
@@ -41,7 +41,7 @@ export default function CheckPanel({ components, onChange, getSource, places, on
       let current = image;
       if (current?.source !== source) {
         setState("Henter tegningen");
-        const canvas = await renderRegion(source, REGIONS.drawing[0], 3200);
+        const canvas = await renderRegion(source, { ...REGIONS.drawing[0], ...area }, 3200) /* [FASE 8-FIKS] 8a: samme flate som AI fikk */;
         current = { source, url: canvas.toDataURL("image/jpeg", 0.85) };
         setImage(current);
       }

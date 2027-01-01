@@ -3,10 +3,10 @@ import { withBranchFlangeSize } from "./flanges.js";
 import { missingGaskets } from "./gaskets.js";
 import { normalizeComponentName, resolveParent } from "./geometryEngine.js";
 import { reviewReasons } from "./marks.js";
-import { canonicalSizeKey, parsePrimaryDN } from "./parseUtils.js";
+import { canonicalSizeKey, normalizeSizeToDN, parsePrimaryDN } from "./parseUtils.js";
 import { withPcfData } from "./pcfData.js";
 import { resolveParts } from "./pcfExport.js";
-import { withoutJoints } from "./routePlacement.js";
+import { provenPipes, withoutJoints } from "./routePlacement.js";
 
 /* ================================================================
    [FASE 6-FIKS] 6r: Én kontroll av modellen mot listen og mot seg selv.
@@ -109,6 +109,18 @@ export function findBreaks(components) {
   return { continuityIssues: gaps, loose, roots };
 }
 
+/** [FASE 8-FIKS] 8b: samme type og hovedstørrelse, men en annen minste størrelse enn listen har. */
+export function compareSmallSizes(components, rows) {
+  const TWO = ["Reducer", "Tee", "Weldlet"], all = (c) => normalizeSizeToDN(c.size_dn_nps || c.size).split(/\s*x\s*/i).map(parsePrimaryDN).filter(Boolean).sort((a, b) => b - a);
+  const key = (c) => `${normalizeComponentName(c.component)}_${sizeOf(c)}`, seen = new Set();
+  return components.flatMap((c) => {
+    const sizes = all(c), same = rows.filter((r) => key(r) === key(c)).map(all);
+    if (!TWO.includes(normalizeComponentName(c.component)) || sizes.length < 2 || !same.length || same.some((s) => s.length < 2 || s.join() === sizes.join())) return [];
+    const text = `${c.component} er lest som ${sizes.map((d) => `DN${d}`).join("x")}, men materiallisten har ${[...new Set(same.map((s) => s.map((d) => `DN${d}`).join("x")))].join(" og ")}.`;
+    return seen.has(text) ? [] : (seen.add(text), [text]);
+  });
+}
+
 const OWN = /frittstående rørløp|mangler plassering\.$|som ikke finnes\.$|ikke med i modellen/;
 /** Avvikene regnet på nytt for delene slik de står. `rows` er materiallisten modellen ble bygget mot. */
 export function recheck(components, diagnostics, rows = []) {
@@ -118,24 +130,31 @@ export function recheck(components, diagnostics, rows = []) {
     ...(roots > 1 ? [`Fant ${roots} frittstående rørløp uten forbindelse til hverandre. Avstanden mellom dem er ikke kjent. Sjekk om det mangler en kobling.`] : []),
     ...loose, ...(diagnostics.topologyWarnings || []).filter((t) => !OWN.test(t)),
   ];
+  const sizeIssues = compareSmallSizes(components, lom);
+  // [FASE 8-FIKS] 8e: rør som ikke ligger mellom to punkter med koordinater, kan ha feil retning eller mål uten at noe annet avslører det.
+  const proven = Array.isArray(diagnostics.endpoints) ? provenPipes(components, diagnostics.endpoints) : null;
+  const pipes = components.filter((c) => c.component === "Pipe"), loosePipes = proven ? pipes.filter((c) => !c._approved && !proven.has(String(c.id))).map((c) => String(c.id)) : [];
+  const unproven = !loosePipes.length ? "" : loosePipes.length === pipes.length ? NO_COORDINATES : `${loosePipes.length} av ${pipes.length} rør ligger ikke mellom to punkter med koordinater (nr. ${loosePipes.slice(0, 12).join(", ")}${loosePipes.length > 12 ? " …" : ""}). Retning og mål på dem er ikke kontrollert mot koordinatene.`;
   const gaskets = missingGaskets(components, lom);
   const info = [...(diagnostics.info || []).filter((t) => !OWN.test(t)), ...(gaskets ? [`${gaskets} ${gaskets === 1 ? "pakning" : "pakninger"} i materiallisten er ikke med i modellen, fordi tykkelsen ikke er kjent. Lengden kan være noen millimeter for kort.`] : [])];
-  const issues = lomIssues.length + extra.length + pipeIssues.length + continuityIssues.length + topologyWarnings.length + (diagnostics.ruleWarnings?.length || 0) + (diagnostics.drawingNotes?.length || 0);
+  const issues = lomIssues.length + extra.length + pipeIssues.length + sizeIssues.length + continuityIssues.length + topologyWarnings.length + (diagnostics.ruleWarnings?.length || 0) + (diagnostics.drawingNotes?.length || 0);
   const open = components.filter((c) => reviewReasons(c).length).length;
-  return { ...diagnostics, lomIssues, extraIssues: extra, pipeIssues, continuityIssues, topologyWarnings, info, openRows: open, reconciliationStatus: issues || open ? "deviation" : lom.length ? "safe" : "unchecked" };
+  return { ...diagnostics, lomIssues, extraIssues: extra, pipeIssues, sizeIssues, unproven, continuityIssues, topologyWarnings, info, unlisted: !lom.length, openRows: open, reconciliationStatus: issues || open ? "deviation" : lom.length && !unproven ? "safe" : "unchecked" };
 }
 
+const NO_COORDINATES = "Retninger og enkeltmål er ikke kontrollert, for tegningen har ikke koordinater å sammenligne med. Se at nord, retningene og målene stemmer med tegningen.";
 /** [FASE 6-FIKS] 6v: Alt som er åpent når en fil av modellen lastes ned. */
 export function openFindings(diagnostics, rows = []) {
   const d = diagnostics || {}, unsure = rows.filter((r) => r._needsReview).length;
   return [
     ...(d.lomIssues || []).map((i) => `Mangler i modellen: ${i.missing} × ${i.component} ${i.size}.`),
     ...(d.extraIssues || []).map((i) => `Flere enn i materiallisten: ${i.extra} × ${i.component} ${i.size}.`),
-    ...(d.pipeIssues || []),
+    ...(d.pipeIssues || []), ...(d.sizeIssues || []),
     ...(d.continuityIssues || []).map((i) => `Hull på ${i.gap} mm mellom ${i.currComp} og ${i.nextComp}.`),
     ...(d.topologyWarnings || []), ...(d.ruleWarnings || []), ...(d.drawingNotes || []),
     ...(d.openRows ? [`${d.openRows} ${d.openRows === 1 ? "rad i modellen er" : "rader i modellen er"} merket for kontroll.`] : []),
     ...(unsure ? [`${unsure} ${unsure === 1 ? "rad i materiallisten er" : "rader i materiallisten er"} merket for kontroll.`] : []),
-    ...(d.reconciliationStatus === "unchecked" ? ["Modellen er ikke kontrollert mot en materialliste."] : []),
+    ...(d.unproven ? [d.unproven] : []),
+    ...((d.reconciliationStatus === "unchecked" && !d.unproven) || d.unlisted ? ["Modellen er ikke kontrollert mot en materialliste."] : []),
   ];
 }

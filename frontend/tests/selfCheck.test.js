@@ -53,7 +53,7 @@ test("Fase 5q: AI får se på nytt uten å få vite avviket, og bare et bedre sv
   assert.doesNotMatch(text.split("KONTROLLEN FANT")[1], /190|200/);
   assert.equal(good.value.components.at(-1).end_x, 1320);
   assert.match(good.value.components.at(-1)._reviewReasons.join(), /fra 410 til 610/);
-  assert.deepEqual(good.value.diagnostics.drawingNotes, []);
+  assert.deepEqual(good.value.diagnostics.drawingNotes.map((n) => n.slice(0, 20)), ["En ende ligger 10 mm"]); // [FASE 8-FIKS] 8b: 10 mm er et åpent punkt, men gir ikke et nytt kall
   const cheat = await withAI((_b, n) => say(n === 1 ? route(410) : route(410, 1220)), () => analyzeRoute(base));
   assert.equal(cheat.value.diagnostics.drawingNotes.length, 1); // endrede koordinater godtas ikke
   const fine = await withAI(() => say(route(610)), () => analyzeRoute(base));

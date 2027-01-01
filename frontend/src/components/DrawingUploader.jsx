@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { readDrawingFile, readDrawingRoute } from "../services/drawingFiles";
 import { mergePages, mergeRows } from "../services/reupload";
 import { RouteError } from "../services/isoRoute";
-import { renderRegion, renderRegions, renderThumbnail, REGIONS } from "../services/drawingRaster";
+import { renderRegion, renderRegions, renderThumbnail } from "../services/drawingRaster";
+import { drawingRegions, isExtended, listRegions, readLayout } from "../services/sheetLayout"; // [FASE 8-FIKS]
 import { withInsulation } from "../services/insulation";
 import { analyzeRoute, analyzePcf } from "../services/analysis";
 import { rulesForAI } from "../services/dictionary"; // [FASE 7-FIKS]
@@ -52,6 +53,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
   const [dragging, setDragging] = useState(false);
   const [originKey, setOriginKey] = useState("local");
   const [directFail, setDirectFail] = useState(null);
+  const [wholeSheet, setWholeSheet] = useState(false); // [FASE 8-FIKS] 8a
   const inputRef = useRef(null);
   const pcfRef = useRef(null);
 
@@ -112,12 +114,14 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       setBusy(`Leser materialliste ${i + 1} av ${pending.length}`);
       try {
         const source = sources.current.get(page.key);
-        const images = await renderRegions(source, REGIONS.mto);
-        const ocr = renderRegion(source, REGIONS.ocr, 3200).then((c) => ocrText(c, { columns: true })).catch(() => ""); // [FASE 5-FIKS]
+        const regions = listRegions(await readLayout(source, wholeSheet)); // [FASE 8-FIKS] 8a
+        if (!regions.ocr) notify(`${page.label}: Listen er lest fra hele arket, for oppsettet er ukjent. Tallene er ikke kontrollert med OCR.`, "warn");
+        const images = await renderRegions(source, regions.mto);
+        const ocr = !regions.ocr ? null : renderRegion(source, regions.ocr, 3200).then((c) => ocrText(c, { columns: true })).catch(() => ""); // [FASE 5-FIKS]
         const { rows, process, warnings } = await readMtoWithAI({ images, ocr, apiKey, model: settings.model, customStandards: rulesForAI(settings.customStandards, words), doubleRead: settings.doubleRead });
-        const suspicious = new Map(validateMTOPlausibility(rows).map((w) => [String(w.item_no), w.årsak]));
-        onRows((prev) => [...prev.filter((r) => r.source_page !== page.key), ...rows.map((r) => {
-          const reason = suspicious.get(String(r.item_no));
+        const suspicious = new Map(validateMTOPlausibility(rows).map((w) => [w.index, w.årsak])); // [FASE 8-FIKS] 8d
+        onRows((prev) => [...prev.filter((r) => r.source_page !== page.key), ...rows.map((r, i) => {
+          const reason = suspicious.get(i);
           return { ...r, source_page: page.key, source_page_label: page.label, ...(reason ? { _needsReview: true, _reviewReasons: [...(r._reviewReasons || []), reason] } : {}) };
         })]);
         onPages((prev) => prev.map((p) => (p.key === page.key ? { ...p, process, readAt: Date.now() } : p)));
@@ -170,7 +174,10 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
     if (!active || !requireKey()) return;
     try {
       setBusy("Gjør klar tegningen");
-      const images = await renderRegions(sources.current.get(active.key), REGIONS.drawing);
+      // [FASE 8-FIKS] 8a
+      const layout = await readLayout(sources.current.get(active.key), wholeSheet), regions = drawingRegions(layout);
+      if (!wholeSheet && isExtended(layout)) notify("Det er streker utenfor den vanlige tegneflaten. Nærbilder av hele området er tatt med.", "warn");
+      const images = await renderRegions(sources.current.get(active.key), regions);
       let ocrTexts = [];
       if (settings.useOCR && !active.hasTextLayer) {
         const text = await ocrText(images[0].dataUrl, { onProgress: setBusy });
@@ -182,9 +189,9 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       const { components, diagnostics } = await analyzeRoute({
         images, apiKey, model: settings.model, orientation: settings.orientation, customStandards: rulesForAI(settings.customStandards, words), words,
         ocrTexts, lomItems, facts: { dimensions: active.dimensions, coordinates: active.coordinates }, origin, onProgress: setBusy,
-        zoomIn: async (place) => (await renderRegions(sources.current.get(active.key), [regionAround(place, REGIONS.drawing[0])]))[0].dataUrl, // [FASE 6-FIKS]
+        zoomIn: async (place) => (await renderRegions(sources.current.get(active.key), [regionAround(place, regions[0])]))[0].dataUrl, // [FASE 6-FIKS]
       });
-      Object.assign(diagnostics, { pageKey: active.key, builtAt: Date.now() }); // [FASE 6-FIKS]
+      Object.assign(diagnostics, { pageKey: active.key, builtAt: Date.now(), area: layout.area }); // [FASE 6-FIKS]
       onResult(withInsulation(components, lomRows, active, pages), diagnostics, lomItems);
       onGoTo("model");
     } catch (err) {
@@ -310,6 +317,12 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
             </select>
           </label>
           <label className="check"><input type="checkbox" checked={settings.useOCR} onChange={(e) => onSetting("useOCR", e.target.checked)} /><span>Send OCR-tekst som støtte når PDF-en mangler tekst</span></label>
+          <label className="field"><span>Del av arket som sendes</span>
+            <select value={wholeSheet ? "whole" : "auto"} onChange={(e) => setWholeSheet(e.target.value === "whole")}>
+              <option value="auto">Finn tegneflaten automatisk</option>
+              <option value="whole">Hele arket (skisser og uvanlige oppsett)</option>
+            </select>
+          </label>
           <label className="field field-wide"><span>Prosjektregler til modellen</span>
             <textarea rows={4} value={settings.customStandards} onChange={(e) => onSetting("customStandards", e.target.value)} placeholder="For eksempel: Klasse XX10 er karbonstål A106 Gr.B" />
           </label>

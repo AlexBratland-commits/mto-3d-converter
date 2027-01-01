@@ -45,6 +45,8 @@ export async function callVision({ apiKey, model, system, prompt, images, maxTok
   // Kontoen må dekke hele grensen på forhånd, selv om svaret blir kortere.
   const afford = res.status === 402 ? Number(String(data?.error?.message).match(/can only afford (\d+)/)?.[1]) : 0;
   if (afford >= 4000 && afford < maxTokens) return again({ maxTokens: afford, effort });
+  // [FASE 8-FIKS] 8f: modeller fases ut. Da må brukeren få vite hva som skal gjøres.
+  if (res.status === 404 || (res.status === 400 && /not a valid model/i.test(String(data?.error?.message)))) throw new Error(`AI-modellen ${model} er ikke tilgjengelig hos OpenRouter. Velg en annen under AI-innstillinger.`);
   if (!res.ok) throw new Error(data?.error?.message || `OpenRouter svarte ${res.status}`);
 
   const choice = data?.choices?.[0];

@@ -23,20 +23,33 @@ const same = (a, b) => {
 const sameField = (field, a, b) => same(a, b) || (field === "component" && !!norm(a) && !!norm(b)
   && (normalizeComponentName(a) === normalizeComponentName(b) || norm(a).startsWith(norm(b)) || norm(b).startsWith(norm(a))));
 const partKey = (r) => String(r.item_no ?? "").split(/[\s,]+/).filter(Boolean).join(" ");
+// [FASE 8-FIKS] 8d: felt som ikke alltid står på tegningen. Uenighet gjelder bare når begge har lest noe.
+const ALSO = { rating: "trykklasse", schedule: "schedule", weight_kg: "vekt" };
+const digits = (v) => String(v ?? "").toUpperCase().replace(/SCH(EDULE)?|CLASS|CL|LBS?|[#\s.,-]/g, "").replace(/^S(?=\d)/, "");
+const disagree = (field, a, b) => {
+  if ([a, b].some((v) => v === null || v === undefined || v === "")) return false;
+  return field === "weight_kg" ? Math.abs(Number(a) - Number(b)) > 0.02 * Math.max(Number(a), Number(b)) : digits(a) !== digits(b);
+};
 const flag = (row, reason) => ({ ...row, _needsReview: true, _reviewReasons: [...(row._reviewReasons || []), reason] });
 
 export function reconcileReads(first, second) {
   const pool = [...second];
-  const take = (row) => {
-    const i = pool.findIndex((r) => partKey(r) === partKey(row) && same(r.component, row.component));
-    const j = i !== -1 ? i : pool.findIndex((r) => partKey(r) === partKey(row));
-    return j === -1 ? null : pool.splice(j, 1)[0];
-  };
+  // [FASE 8-FIKS] 8d: de likeste radene pares først. Uten posisjonsnummer skal en ventil ikke sammenlignes med flensen under.
+  const alike = (r, row, fields) => partKey(r) === partKey(row) && fields.every((f) => sameField(f, r[f], row[f]));
+  const pairs = new Map();
+  [["component", "size_dn_nps", "quantity", "length_mm"], ["component", "size_dn_nps"], ["component"], []].forEach((fields) => first.forEach((row) => {
+    const i = pairs.has(row) ? -1 : pool.findIndex((r) => alike(r, row, fields));
+    if (i !== -1) pairs.set(row, pool.splice(i, 1)[0]);
+  }));
   const rows = first.map((row) => {
-    const other = take(row);
+    const other = pairs.get(row);
     if (!other) return flag(row, "Raden ble bare funnet i én av to lesninger");
-    return Object.entries(COMPARED).reduce((acc, [field, label]) =>
+    const out = Object.entries(COMPARED).reduce((acc, [field, label]) =>
       sameField(field, row[field], other[field]) ? acc : flag(acc, `Lesningene er uenige om ${label}: ${row[field] ?? "–"} / ${other[field] ?? "–"}`), { ...row, _doubleRead: true });
+    const more = Object.entries(ALSO).reduce((acc, [field, label]) => (disagree(field, row[field], other[field]) ? flag(acc, `Lesningene er uenige om ${label}: ${row[field]} / ${other[field]}`) : acc), out);
+    // Tvil i den andre lesningen gjelder også, uansett hvilken som kom først.
+    const doubts = (other._reviewReasons || []).filter((r) => !(more._reviewReasons || []).includes(r));
+    return doubts.reduce(flag, other.length_ambiguous && !more.length_ambiguous ? { ...more, length_ambiguous: true } : more);
   });
   return [...rows, ...pool.map((r) => flag(r, "Raden ble bare funnet i én av to lesninger"))];
 }

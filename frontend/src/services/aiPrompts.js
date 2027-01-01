@@ -160,14 +160,15 @@ Se på bildene en gang til på akkurat disse stedene. Vanlige årsaker: en dimen
 Rett BARE det du faktisk ser på tegningen. ALDRI tilpass et tall for at det skal gå opp. Behold id-ene på delene som er riktige.
 Returner HELE listen på nytt: {"components": [...], "endpoints": [...]}`;
 
-export const getTargetedRescanPrompt = (missingItems) => {
+// [FASE 8-FIKS] 8c: uten id-ene på delene som finnes, kan svaret ikke kobles til ruten.
+export const getTargetedRescanPrompt = (missingItems, components = []) => {
   const missingList = missingItems.map(m => `- ${m.missing}x ${m.component} (Størrelse: ${m.size})`).join('\n');
 
   return `Se på dette bildet av en ISO-tegning. Jeg mangler følgende komponenter i min 3D-modell. 
 
 FINN KUN DISSE KOMPONENTENE:
  ${missingList}
-
+${components.length ? `\nDELENE SOM ER FUNNET ("connects_from" MÅ være id-en til en av dem, eller "BRANCH:<id>" for en gren):\n${components.map((c) => `${c.id}: ${c.component} ${c.size_dn_nps || ""} ${c.direction || ""}${Number(c.length_mm) > 0 ? ` ${Math.round(c.length_mm)} mm` : ""}, etter ${c.connects_from}`).join("\n")}\n` : ""}
 Regler:
 - Følg linjen fra hovedrøret og ut for å finne avgreningene.
 - Hvis det er en Valve eller Nipple, finn retningen (N, S, E, W, UP, DOWN) og dens plassering.

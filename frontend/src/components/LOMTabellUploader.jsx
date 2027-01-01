@@ -13,8 +13,8 @@ export default function LOMTabellUploader({ apiKey, settings, words, onNeedKey, 
   const fileRef = useRef(null);
 
   const finish = (rows, source) => {
-    const reasons = new Map(validateMTOPlausibility(rows).map((w) => [String(w.item_no), w.årsak]));
-    const tagged = rows.map((r) => { const reason = reasons.get(String(r.item_no)); return reason ? { ...r, _needsReview: true, _reviewReasons: [...(r._reviewReasons || []), reason] } : r; });
+    const reasons = new Map(validateMTOPlausibility(rows).map((w) => [w.index, w.årsak])) /* [FASE 8-FIKS] 8d */;
+    const tagged = rows.map((r, i) => { const reason = reasons.get(i); return reason ? { ...r, _needsReview: true, _reviewReasons: [...(r._reviewReasons || []), reason] } : r; });
     // Rader uten side er «løs» MTO. Ny import erstatter den forrige, men ikke rader lest fra tegninger.
     onRows((prev) => [...prev.filter((r) => r.source_page), ...tagged]);
     const loops = detectDuplicateRuns(rows).reduce((sum, r) => sum + r.runLength, 0);

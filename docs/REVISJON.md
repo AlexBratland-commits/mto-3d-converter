@@ -9,6 +9,7 @@ Alt kjører i nettleseren. AI kalles via OpenRouter med brukerens egen nøkkel. 
 |---|---|
 | Tekst og streker fra PDF, uten AI | `pdfTextLayer.js`, `pdfVectors.js`, `isoRoute.js` |
 | Materialliste med AI, og kontroll mot OCR | `mtoReader.js`, `ocr.js`, `ocrCheck.js`, `rowChecks.js` |
+| Hvor på arket tegningen og listen står | `sheetLayout.js`, `drawingRaster.js` |
 | Rute med AI | `aiPrompts.js`, `aiClient.js`, `analysis.js` |
 | Plassering av deler | `geometryEngine.js`, `routePlacement.js`, `marks.js` |
 | Kontroll og rettelser | `closure.js`, `cutCheck.js`, `flanges.js`, `gaskets.js` |
@@ -31,6 +32,9 @@ Kravene står i `CLAUDE.md` og `docs/FASE3_SPEC.md` til `docs/FASE5_SPEC.md`. `b
 
 ## Kjente begrensninger
 - AI kan lese feil. Uten koordinater eller kapplengder på tegningen kan det passere.
+- To mål som er byttet om på samme rette strekk, gir riktig sum og kan ikke oppdages ved regning. Det står i meldingen når modellen er grønn.
+- Uten koordinater finnes det ingen kontroll av om nord er lest riktig. Modellen blir da aldri grønn, og det står hvorfor.
+- Utsnittene utvides når det er skrå streker utenfor den vanlige tegneflaten. Ligger bare loddrette streker eller tekst der, oppdages det ikke. Da må «Hele arket» velges.
 - Runde mål som 500 og 1000 kan bli merket som mulig gjetning selv om de er riktig lest.
 - Uten AI plasseres ikke støtter som er merket med navn i stedet for posisjonsnummer. De meldes som manglende.
 - Nipoflenser kan henge løst i PCF. Høyden på en weldolet er et anslag når den ikke er målt.
@@ -49,6 +53,8 @@ Kravene står i `CLAUDE.md` og `docs/FASE3_SPEC.md` til `docs/FASE5_SPEC.md`. `b
 ## Tester
 Kjør `npm install` og `npm test` i `frontend/`. Prøvesettet i `testdata/fasit` går fra ekte PDF til PCF og STEP mot håndregnet fasit.
 Det måler appen, ikke AI-modellen. Skjermbildene har ingen faste tester.
+
+`npm run feilprove` setter inn én oppdiktet lesefeil om gangen og teller hva som slipper gjennom uten nytt varsel. Det viser hvor hullene er, ikke hvor ofte AI leser feil.
 
 ## Slik skal funn leveres
 Fil og linje, hva som går galt, inndata som viser det, forventet og faktisk svar, og alvorlighet. Skill mellom bekreftet og antatt.

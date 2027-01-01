@@ -67,9 +67,11 @@ export function checkAgainstDimensions(items, dimensions = []) {
   if (!dimensions.length) return { items, unmatched: 0 };
   let unmatched = 0;
   const known = new Set(dimensions);
+  const smallest = 10; // [FASE 8-FIKS] 8b: listen har ikke mål under 10 mm
   const checked = items.map((c) => {
     const len = Number(c.length_mm);
-    if (normalizeComponentName(c.component) !== "Pipe" || !(len > 0) || known.has(len)) return c;
+    if (len > 0 && known.has(len)) return { ...c, _onDrawing: true };
+    if (normalizeComponentName(c.component) !== "Pipe" || !(len >= smallest)) return c;
     unmatched++;
     return { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `${len} mm finnes ikke som måltall på tegningen`], confidence: Math.min(c.confidence || 1, 0.3) };
   });
@@ -78,15 +80,21 @@ export function checkAgainstDimensions(items, dimensions = []) {
 
 // F3: Pass 4 har aldri fått inn et svar. Nå som den virker, begrenses den til det antallet
 // MTO-en faktisk mangler, slik at modellen ikke kan legge til mer enn det.
-export function selectRescanItems(candidates, lomIssues) {
+export function selectRescanItems(candidates, lomIssues, known = null) {
   const budget = new Map(lomIssues.map((i) => [`${normalizeComponentName(i.component)}_${canonicalSizeKey(i.size)}`, i.missing]));
-  return candidates.filter((c) => {
+  // [FASE 8-FIKS] 8c: uten kjent forgjenger vet vi ikke hvor delen sitter. Den skal heller ikke ta plassen til en som kan brukes.
+  return candidates.filter((c) => !known || known.has(String(c.connects_from ?? "").replace("BRANCH:", ""))).filter((c) => {
     const key = `${normalizeComponentName(c.component)}_${canonicalSizeKey(c.size_dn_nps)}`;
     const left = budget.get(key) || 0;
     if (left > 0) budget.set(key, left - 1);
     return left > 0;
   });
 }
+
+// [FASE 8-FIKS] 8b: AI sin egen tvil, og lengder uten avskrevet måltall. Ingenting rettes, det blir bare synlig.
+const DOUBT = 0.5;
+const withOwnDoubt = (c) => { const sure = c?.confidence ?? c?.conf; return sure !== null && sure !== undefined && sure !== "" && Number(sure) < DOUBT ? { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), "AI oppga selv at avlesningen av delen er usikker"] } : c; };
+const unwritten = (c) => (Number(c.length_mm) > 0 && !c.dimension_text && ["Pipe", "Valve", "Flange", "Reducer", "Nipple"].includes(normalizeComponentName(c.component)) ? { ...c, _unwritten: true } : c);
 
 const toRouteItem = (raw) => {
   const c = normalizeRouteItem(raw);
@@ -116,15 +124,24 @@ const coordinatesOf = (run) => JSON.stringify((run.json?.endpoints || []).map((e
 /** Andre gjennomgang brukes bare når den har færre avvik, uten at koordinatene er endret eller deler er borte. */
 export function isBetterRun(first, second) {
   if (second.truncated || (first.ends.checked && coordinatesOf(first) !== coordinatesOf(second))) return false;
-  const issues = (r) => r.ends.notes.length + r.structure.hints.length + r.guessed.length + (r.unplaced || 0) + r.missing + r.result.continuityIssues.length;
+  const issues = (r) => r.ends.notes.length + r.structure.hints.length + r.guessed.length + (r.unplaced || 0) + r.missing + (r.extra || 0) + r.result.continuityIssues.length; // [FASE 8-FIKS] 8c: flere deler enn listen er også feil
   return second.missing <= first.missing && issues(second) < issues(first);
 }
 
-const markChanges = (before, after) => after.map((c) => {
+const CHANGES = { length_mm: "Lengden", direction: "Retningen", size_dn_nps: "Størrelsen", connects_from: "Koblingen", skew: "Skråmålet", fall: "Fallet", fall_direction: "Fallretningen" };
+const plain = (v) => (v === null || v === undefined ? "" : typeof v === "object" ? Object.entries(v).map(([k, n]) => `${k} ${n}`).join(" ") : String(v));
+/** Deler som var med i første lesning, men ikke i den nye, per type og størrelse. */
+const droppedParts = (before, after) => {
+  const count = (list) => list.reduce((m, c) => m.set(`${c.component} ${c.size_dn_nps || ""}`.trim(), (m.get(`${c.component} ${c.size_dn_nps || ""}`.trim()) || 0) + 1), new Map()), now = count(after);
+  return [...count(before)].map(([k, n]) => [k, n - (now.get(k) || 0)]).filter(([, n]) => n > 0).map(([k, n]) => `${n} × ${k}`);
+};
+export const markChanges = (before, after) => after.map((c) => {
   if (c._lengthSource === "coordinates") return c; // har sin egen forklaring
   const old = before.find((x) => String(x.id) === String(c.id) && x.component === c.component);
-  if (old && (old.length_mm ?? null) === (c.length_mm ?? null)) return c;
-  const what = old ? `Lengden er endret fra ${old.length_mm ?? "ukjent"} til ${c.length_mm ?? "ukjent"}` : "Delen ble lagt til";
+  // [FASE 8-FIKS] 8c: alt som flytter eller endrer delen, ikke bare lengden.
+  const changed = old ? Object.entries(CHANGES).filter(([k]) => plain(old[k]) !== plain(c[k])).map(([k, name]) => `${name} er endret fra ${plain(old[k]) || "ukjent"} til ${plain(c[k]) || "ukjent"}`) : [];
+  if (old && !changed.length) return c;
+  const what = old ? changed.join(", ") : "Delen ble lagt til";
   return { ...c, _needsReview: true, _reviewReasons: [...(c._reviewReasons || []), `${what} i ny gjennomgang. Kontroller mot tegningen`] };
 });
 
@@ -135,9 +152,9 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   const prompt = getUserPrompt(orientation, customStandards, ocrTexts, lom, facts);
   const ask = (text, title) => callVision({ apiKey, model, images, system: getSystemPrompt(), prompt: text, maxTokens: 40000, timeoutMs: 300000, retry: false, title });
   const build = (answer) => {
-    const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem).map((c) => partFromWords(c, words)); // [FASE 7-FIKS] 7c
+    const observed = validateDimensionText(extractList(answer.json, ["components"]).map(withOwnDoubt)).map(toRouteItem).map((c) => partFromWords(c, words)); // [FASE 7-FIKS] 7c
     if (!observed.length) return null;
-    const dims = checkAgainstDimensions(observed, facts.dimensions);
+    const dims = checkAgainstDimensions(observed.map(unwritten), facts.dimensions);
     const ordered = withListedFlanges(nippoFromBranch(dropFlangeBeforePlug(moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom), lom), lom), lom); // [FASE 6-FIKS]
     const sized = (list) => withFlangeLengths(list, lom, placeRoute);
     const base = addGaskets(withFlangeFromEnds(sized(closeRoute(sized(ordered), answer.json?.endpoints, lom)), answer.json?.endpoints), answer.json?.endpoints, lom);
@@ -147,7 +164,7 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     const unplaced = result.components.filter((c) => c._unplaced).length;
     const checked = checkStructure(result.components, lom);
     const structure = { ...checked, hints: [...checked.hints, ...cutHints(cutFindings(result.components, answer.json?.endpoints, lom))] }; // [FASE 6-FIKS] 6o
-    return { ...answer, observed, dims, base, result, ends, structure, guessed, unplaced, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0) };
+    return { ...answer, observed, dims, base, result, ends, structure, guessed, unplaced, missing: result.lomIssues.reduce((n, i) => n + i.missing, 0), extra: lom.length ? result.extraIssues.reduce((n, i) => n + i.extra, 0) : 0 };
   };
   let run = build(await ask(prompt, "MTO 3D - Rute"));
   if (!run) throw new Error("Modellen fant ingen komponenter på tegningen. Prøv en annen modell, eller kontroller at riktig side er valgt.");
@@ -214,14 +231,12 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
     onProgress("Leter etter komponenter som mangler mot MTO");
     try {
       const rescan = await callVision({
-        apiKey, model, images, prompt: getTargetedRescanPrompt(result.lomIssues), maxTokens: 8000, timeoutMs: 45000, retry: false, title: "MTO 3D - Etterlysning",
+        apiKey, model, images, prompt: getTargetedRescanPrompt(result.lomIssues, result.components), maxTokens: 8000, timeoutMs: 45000, retry: false, title: "MTO 3D - Etterlysning",
         system: "Du er en assistent som kun leter etter spesifikke manglende komponenter på en ISO-tegning. Returner KUN JSON.",
       });
       const maxId = base.reduce((m, c) => Math.max(m, parseInt(c.id, 10) || 0), 0);
       const known = new Set(base.map((c) => String(c.id)));
-      const extra = selectRescanItems(extractList(rescan.json, ["components"]).map(toRouteItem), result.lomIssues)
-        // Uten kjent forgjenger vet vi ikke hvor delen sitter – da legges den ikke inn.
-        .filter((c) => known.has(String(c.connects_from ?? "").replace("BRANCH:", "")))
+      const extra = selectRescanItems(extractList(rescan.json, ["components"]).map(toRouteItem), result.lomIssues, known)
         .map((c, i) => ({ ...c, id: String(maxId + i + 1), confidence: Math.min(c.confidence || 0.5, 0.5), _needsReview: true, _reviewReasons: ["Funnet i ekstra søk etter manglende deler"] }));
       if (extra.length) result = mergeSafely(lom, [...base, ...sanitizeRouteGeometry(extra, lom, { link: false }).map((c, i) => ({ ...c, connects_from: extra[i].connects_from }))], origin);
     } catch (err) {
@@ -236,6 +251,8 @@ export async function analyzeRoute({ images, apiKey, model, orientation, customS
   diagnostics.drawingNotes = notes;
   diagnostics.info = info;
   diagnostics.endpoints = endpoints; // kontrollen gjøres på nytt når en lengde rettes i tabellen
+  const dropped = run !== first && !lom.length ? droppedParts(first.base, run.base) : []; // [FASE 8-FIKS] 8c
+  if (dropped.length) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `Den nye gjennomgangen tok bort ${dropped.join(", ")}. Kontroller at det ikke står på tegningen.`];
   if (truncated) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, "Svaret fra modellen ble kuttet. Komponenter kan mangle."];
   if (dims.unmatched) diagnostics.topologyWarnings = [...diagnostics.topologyWarnings, `${dims.unmatched} rørlengder finnes ikke som måltall på tegningen. Se radene merket «Kontroller».`];
   return { components, diagnostics: recheck(components, diagnostics, lomItems) }; // [FASE 6-FIKS] 6r

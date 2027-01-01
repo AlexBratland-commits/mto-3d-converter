@@ -10,6 +10,7 @@ const IN_LINE = new Set(["Valve", "Reducer", "Nipple", ...THIN]);
 // [FASE 6-FIKS] 6u: disse har aldri egen lengde langs røret. Alt annet som er målt, tar plass.
 const NO_LENGTH = new Set(["Support", "DeckPenetration", "Weldlet", "Bend", "Instrument"]);
 export const TOLERANCE_MM = 30; // pakninger og avrunding
+const SMALL_MM = 8; // [FASE 8-FIKS] 8b: herfra og opp til toleransen er det et åpent punkt
 const dirOf = (c) => String(c.direction || "").trim().toUpperCase();
 const isMark = (c) => ["Support", "DeckPenetration"].includes(c?.component); // [FASE 6-FIKS] gjennomføringer måles som støtter
 export const isRead = (c) => ["AI_vision", "coordinates"].includes(c._lengthSource) && Number(c.length_mm) > 0;
@@ -389,7 +390,7 @@ export function checkStructure(components, rows = []) {
 }
 
 /** [FASE 6-FIKS] 6o: Rørene som ligger mellom to punkter med koordinater i rørets egen retning. Bare de er bekreftet av at endene stemmer. */
-function provenPipes(components, endpoints) {
+export function provenPipes(components, endpoints) {
   const { known, ref } = controlPoints(components, endpoints), path = pathFinder(components), proven = new Set();
   if (!ref) return proven;
   const routes = known.map((k) => { const r = path(k.c); return { k, on: new Set(k.s === "end" ? r : r.slice(0, -1)), root: r[0] }; });
@@ -430,12 +431,13 @@ export function routeNotes(all, endpoints, rows = []) {
   const list = (runs) => [...new Set(runs.map((r) => `DN${r.dn} ${Math.round(r.cut)} mm`))].join(", ");
   const info = [
     ...(standard.length ? [`${standard.length} ${standard.length === 1 ? "flens har" : "flenser har"} lengde fra standarden (ASME B16.5), fordi målet ikke er lest: ${[...new Set(standard.map((c) => `${c.size_dn_nps} CL${c._standard.cls} ${c.length_mm} mm`))].join(", ")}. Totalmålet påvirkes ikke.`] : []),
-    ...(ends.residual > 5 ? [`Største avvik mot koordinatene på tegningen er ${ends.residual} mm. Grensen for varsel er ${TOLERANCE_MM} mm.`] : []),
+    ...(ends.residual > 5 && ends.residual < SMALL_MM ? [`Største avvik mot koordinatene på tegningen er ${ends.residual} mm. Grensen for varsel er ${TOLERANCE_MM} mm.`] : []),
     ...(cuts.weak ? [`Bare ${cuts.matched} av ${cuts.total} rette strekk passer med kapplengdene i materiallisten. Listen kunne derfor ikke brukes til å kontrollere målene.`] : []),
   ];
   const blank = count((c) => c.component === "Pipe" && !(Number(c.length_mm) > 0));
   return { components, info, notes: [
     ...ends.notes,
+    ...(ends.residual >= SMALL_MM ? [`En ende ligger ${ends.residual} mm unna koordinatene på tegningen. Det kan være pakninger og sveiseåpninger, men også et feillest siffer.`] : []), // [FASE 8-FIKS] 8b
     ...(over.length ? [`Modellen har flere like rør enn materiallisten: ${over.length} strekk deler på for få kapplengder (${list(over)}). Et rør kan være lest to ganger.`] : []),
     ...(extra.length ? [`${extra.length} rette strekk passer bare med kapplengdene når det legges til 50–200 mm (${list(extra)}). Det er vanlig ved feltsveis, men kan også være et feillest mål.`] : []),
     ...(legs ? [`${legs === 1 ? "Et mål" : `${legs} mål`} fra hjørnet av et bend til neste del mangler. Se radene merket i tabellen.`] : []),
@@ -465,7 +467,7 @@ const at = (c, k) => AXES.map((a) => Number(c[`${k}_${a}`]));
 const apart = (p, q) => Math.hypot(...p.map((v, i) => v - q[i]));
 const setPoint = (c, k, p) => ({ ...c, ...Object.fromEntries(AXES.map((a, i) => [`${k}_${a}`, Math.round(p[i] * 1000) / 1000])) });
 const measuredByHand = (c, mm) => {
-  const { _estimatedLength: _e, _missingLeg: _m, _needsLengthReview: _n, _suspiciousLength: _s, _missingLength: _g, _fromStandard: _f, ...rest } = c;
+  const { _estimatedLength: _e, _missingLeg: _m, _needsLengthReview: _n, _suspiciousLength: _s, _unwritten: _w, _onDrawing: _o, _missingLength: _g, _fromStandard: _f, ...rest } = c;
   const reasons = (c._reviewReasons || []).filter((r) => !/lengde|mål/i.test(r));
   return { ...rest, length_mm: mm, dimension_text: null, _lengthSource: "manual", _reviewReasons: reasons, _needsReview: reasons.length > 0 };
 };
