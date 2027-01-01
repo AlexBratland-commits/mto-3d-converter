@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import { readMTOFile } from "../services/mtoFile";
+import { rulesForAI } from "../services/dictionary"; // [FASE 7-FIKS]
 import { ocrText } from "../services/ocr";
 import { readMtoWithAI } from "../services/mtoReader";
 import { renderRegion } from "../services/drawingRaster";
 import { detectDuplicateRuns, sanitizeMTOData, validateMTOPlausibility } from "../services/parseUtils";
 
 /* MTO uten tegning: Excel/CSV, eller et utklipp av selve tabellen lest med AI. */
-export default function LOMTabellUploader({ apiKey, settings, onNeedKey, onRows, notify }) {
+export default function LOMTabellUploader({ apiKey, settings, words, onNeedKey, onRows, notify }) {
   const [busy, setBusy] = useState(false);
   const imageRef = useRef(null);
   const fileRef = useRef(null);
@@ -39,7 +40,7 @@ export default function LOMTabellUploader({ apiKey, settings, onNeedKey, onRows,
 
   const readImage = pick(async (file) => {
     const canvas = await renderRegion({ bitmap: await createImageBitmap(file) });
-    const { rows, warnings } = await readMtoWithAI({ ocr: ocrText(canvas, { columns: true }), images: [{ label: "", dataUrl: canvas.toDataURL("image/png") }], apiKey, model: settings.model, customStandards: settings.customStandards, doubleRead: settings.doubleRead });
+    const { rows, warnings } = await readMtoWithAI({ ocr: ocrText(canvas, { columns: true }), images: [{ label: "", dataUrl: canvas.toDataURL("image/png") }], apiKey, model: settings.model, customStandards: rulesForAI(settings.customStandards, words), doubleRead: settings.doubleRead });
     warnings.forEach((w) => notify(w, "warn"));
     finish(rows, "bildet");
   });

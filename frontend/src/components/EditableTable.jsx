@@ -2,6 +2,7 @@ import { ocrKey } from "../services/ocrCheck";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { getPipeDimensions } from "../services/parseUtils";
 import { reviewReasons as reasons, isGuess } from "../services/marks"; // [FASE 6-FIKS]
+import { isKnownPart, PARTS, wordsInRow } from "../services/dictionary"; // [FASE 7-FIKS]
 import { afterListEdit, newModelRow } from "../services/rowEdits"; // [FASE 6-FIKS] 6s
 
 // Hjelpefunksjon for å beregne lengde ut fra koordinater
@@ -13,7 +14,7 @@ const calculateLength = (comp) => {
   return isNaN(len) ? null : Math.round(len);
 };
 
-export default function EditableTable({ data, onDataChange, enableGrouping = false, onApprove = null }) {
+export default function EditableTable({ data, onDataChange, enableGrouping = false, onApprove = null, words = [], onExplain = null }) {
   const [editMode, setEditMode] = useState(false);
   const [editedData, setEditedData] = useState([]);
   // [BUGFIX] Siste `data`-referanse vi har synkronisert editedData fra. Brukes i stedet for
@@ -161,6 +162,7 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
     if (c.coord) return r[c.key] == null ? null : Math.round(Number(r[c.key]) * 10) / 10;
     return r[c.key];
   };
+  const told = (r) => (words.length ? wordsInRow(r, words) : []); // [FASE 7-FIKS] 7b
   const parse = (c, value) => (!c.num ? value : value === "" ? null : Number(value));
 
   return (
@@ -192,7 +194,7 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
                     if (editMode && !c.computed && !c.readOnly) {
                       return <td key={c.key}><input aria-label={`${c.label}, rad ${i + 1}`} type={c.num ? "number" : "text"} step="any" style={{ width: `${c.w}rem` }} value={r[c.key] ?? ""} onChange={(e) => updateCell(i, c.key, parse(c, e.target.value))} /></td>;
                     }
-                    return <td key={c.key} title={c.key === "component" ? r.description || undefined : undefined} className={`${c.num ? "r" : ""} ${c.key === "component" ? "strong" : ""}`}>{v === null || v === undefined || v === "" ? <span className="none">–</span> : v}</td>;
+                    return <td key={c.key} title={c.key === "component" ? r.description || undefined : undefined} className={`${c.num ? "r" : ""} ${c.key === "component" ? "strong" : ""}`}>{v === null || v === undefined || v === "" ? <span className="none">–</span> : v}{c.key === "component" && told(r).map((w) => <small key={w.id} className="word-note">{w.term}: {w.meaning || PARTS[w.part]}</small>)}</td>;
                   })}
                   <td>
                     {editMode
@@ -203,6 +205,7 @@ export default function EditableTable({ data, onDataChange, enableGrouping = fal
                           : r._cutOk ? <span className="tag tag-ok" title="Målet passer med en kapplengde i materiallisten, når bend og T-stykker er trukket fra">Lengden finnes i listen</span>
                           : r._ocrKey && r._ocrKey === ocrKey(r) ? <span className="tag tag-ok" title="OCR og AI leste samme antall og størrelse, uavhengig av hverandre">Kontrollert</span>
                           : r._doubleRead ? <span className="tag" title="AI leste det samme to ganger. Det er ikke en kontroll mot tegningen.">Lest likt</span> : null}
+                    {!editMode && onExplain && r.component && !isKnownPart(r.component) && <button type="button" className="btn btn-small approve" onClick={() => onExplain(r)}>Forklar</button>}
                     {!editMode && why.length > 0 && onApprove && r._row !== undefined && <button type="button" className="btn btn-small approve" title="Raden er sammenlignet med tegningen. Lengden er total for raden." onClick={() => onApprove(r._row)}>Stemmer</button>}
                   </td>
                 </tr>

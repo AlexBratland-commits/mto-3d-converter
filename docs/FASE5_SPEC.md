@@ -427,3 +427,31 @@ Frosne filer som åpnes her: `PCFEksport.jsx` (varsler, bekreftelse, dødt impor
 - CSV kan ikke starte en formel. PDF har grense på størrelse og antall sider. Siden får en innholdsregel (CSP). Nøkkelen kan velges bort fra varig lagring.
 - `testdata/gammel-dialekt.pcf` (ny, oppdiktet) erstatter den gamle PCF-prøvefilen, og to navn i kommentarer fjernes.
 - PASS: hvert punkt har test, hele løypen er kjørt i nettleseren, og STEP er gyldig i et uavhengig CAD-bibliotek.
+
+
+# Fase 7: ordbok per kunde
+Kundene bruker egne ord og koder (for eksempel «PG 10»). Brukeren vet ikke alltid hva de betyr første gang. Ordboken er menneskets forklaring. Koden gjetter aldri en.
+
+## 7a Ordene
+- Et ord har tekst, betydning, en deltype (valgfri) og gjelder én kunde eller alle. Kundens ord går foran ordet som gjelder alle.
+- Et ord kan lagres uten betydning. Da står det som «ikke forklart ennå» til noen vet det.
+- Ordboken ligger i nettleseren, på tvers av prosjekter. Den kan lastes ned og hentes inn. Ved innhenting endres aldri en forklaring som finnes fra før. Avvikene nevnes.
+- Kunden velges i hvert prosjekt. Et nytt ark starter uten kunde, så ord fra forrige kunde aldri brukes i det skjulte.
+- Treff er hele ord, uten hensyn til store bokstaver, mellomrom og bindestrek. «PG 10» er «PG10», men ikke «PG 100» eller «PG 10.5». Lengste ord vinner.
+
+## 7b Virkningen i materiallisten
+- Rad med ukjent komponent flagges «Ukjent komponenttype», også når den er lest med AI.
+- Er ordet forklart med deltype, får raden den typen, og flagget fjernes. Endres eller slettes forklaringen, følger radene med, også i et prosjekt som åpnes senere.
+- Er raden alt lest som en annen kjent del, endres den ikke. Uenigheten flagges. To ord som er like lange og sier hver sin type, flagges også.
+- En komponent som er rettet for hånd, går foran ordboken.
+- Blir raden et rør, gjelder de vanlige reglene for rørlengde.
+- Modellen må bygges på nytt for å ta med endringen, og det sies.
+
+## 7c AI
+- Forklarte ord sendes med til AI ved lesing av liste og rute. Kundenavnet sendes ikke. AI skal fortsatt skrive av teksten ordrett.
+- Svarer AI med et ukjent delnavn i ruten, brukes ordboken på samme måte.
+
+## 7d Sikkerhetskopi
+- Prosjektkopien tar med ordene prosjektet bruker, så den kan åpnes på en annen maskin uten at radene mister typen.
+
+PASS: hvert punkt i 7a til 7d har test. I nettleseren: ukjent ord, lagre uten forklaring, forklar senere, listen endres, bytt kunde, nytt prosjekt for samme kunde husker ordet.

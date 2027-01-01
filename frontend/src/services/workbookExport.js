@@ -25,7 +25,7 @@ export const mtoRow = (r) => ({
   Pos: r.item_no ?? "", Antall: r.quantity ?? "", Komponent: r.component ?? "", Størrelse: r.size_dn_nps ?? "",
   "Størrelse på tegning": r.size_raw ?? "", Schedule: r.schedule ?? "", "Godstykkelse (mm)": r.wall_mm ?? "", Trykklasse: r.rating ?? "",
   Material: r.material ?? "", "Total lengde (mm)": r.length_mm ?? "", "Lengde usikker": r.length_ambiguous ? "ja" : "", "Vekt (kg)": r.weight_kg ?? "",
-  Tag: r.tag ?? "", Beskrivelse: r.description ?? "", Kilde: r._source ?? "", Kontroller: (r._reviewReasons || []).join("; "), Side: r.source_page_label ?? "",
+  Tag: r.tag ?? "", Beskrivelse: r.description || r._dict?.from?.component || "", Kilde: r._source ?? "", Kontroller: (r._reviewReasons || []).join("; "), Side: r.source_page_label ?? "",
 });
 
 function sheet(rows) {

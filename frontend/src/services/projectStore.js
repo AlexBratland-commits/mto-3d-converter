@@ -2,6 +2,8 @@
    projectStore.js — localStorage-based project persistence
    ================================================================ */
 
+import { loadWords, mergeWords, wordsFor } from "./dictionary.js";
+
 const PROJECTS_KEY = "mto3d_projects";
 const PROJECT_PREFIX = "mto3d_proj_";
 const ACTIVE_KEY = "mto3d_active_project";
@@ -182,7 +184,8 @@ export function saveProjectSetting(key, value) {
 export function exportProject(id) {
   const project = getProject(id);
   if (!project) return null;
-  return JSON.stringify({ mto3d_project_export: project }, null, 2);
+  const words = wordsFor(loadWords(), project.settings?.company || ""); // [FASE 7-FIKS] 7d
+  return JSON.stringify({ mto3d_project_export: project, ...(words.length ? { words } : {}) }, null, 2);
 }
 
 // [FASE 6-FIKS] 6z: felt som vises eller regnes på må ha riktig type, ellers stopper siden etter importen.
@@ -194,16 +197,17 @@ function validBackup({ name, settings, data }) {
     && (empty(r._reviewReasons) || (Array.isArray(r._reviewReasons) && r._reviewReasons.every((t) => typeof t === "string")));
   const rows = (v) => empty(v) || (Array.isArray(v) && v.every(row));
   const d = data.diagnostics, texts = (v) => empty(v) || (Array.isArray(v) && v.every((t) => typeof t === "string")), objects = (v) => empty(v) || (Array.isArray(v) && v.every(object));
-  return (empty(name) || typeof name === "string") && (empty(settings) || object(settings))
+  return (empty(name) || typeof name === "string") && (empty(settings) || (object(settings) && (empty(settings.company) || typeof settings.company === "string")))
     && ["mtoComponents", "aiComponents", "pcfComponents", "diffA", "diffB"].every((k) => rows(data[k]))
     && (empty(data.pages) || (Array.isArray(data.pages) && data.pages.every((p) => object(p) && typeof p.key === "string")))
     && (empty(d) || (object(d) && ["topologyWarnings", "ruleWarnings", "drawingNotes", "pipeIssues", "info"].every((k) => texts(d[k])) && ["lomIssues", "extraIssues", "continuityIssues"].every((k) => objects(d[k])) && rows(d.resultLom)));
 }
 
 export function importProject(jsonString) {
-  let source;
+  let source, words;
   try {
     const parsed = JSON.parse(jsonString);
+    words = parsed?.words;
     source = parsed?.mto3d_project_export || parsed;
   } catch (e) {
     console.error("Import failed:", e);
@@ -222,6 +226,9 @@ export function importProject(jsonString) {
     console.error("Import failed: filen har felt med feil type.");
     return null;
   }
+
+  // [FASE 7-FIKS] 7d: ordene først, ellers mister radene typen når prosjektet vises.
+  const { kept } = mergeWords(words);
 
   const id = _genId();
   const project = {
@@ -242,7 +249,7 @@ export function importProject(jsonString) {
   _write(PROJECTS_KEY, list);
 
   setActiveProject(id);
-  return project;
+  return { ...project, _wordsKept: kept };
 }
 
 /* ── Storage info ────────────────────────────────────────────────── */

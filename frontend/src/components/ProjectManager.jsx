@@ -137,7 +137,9 @@ export default function ProjectManager({ onProjectChange }) {
       if (!proj) { alert("Kunne ikke importere – ugyldig prosjektfil (forventet backup-JSON fra 💾-eksport)."); return; }
       refresh();
       if (onProjectChange) onProjectChange(proj);
-      alert(`Importert prosjekt: "${proj.name}"`);
+      // [FASE 7-FIKS] 7d
+      const kept = proj._wordsKept || [];
+      alert(`Importert prosjekt: "${proj.name}"${kept.length ? `\n\nDisse ordene har en annen forklaring i din ordbok. Din er beholdt: ${kept.join(", ")}` : ""}`);
     } catch (err) {
       alert("Import-feil: " + (err.message || "Ukjent feil"));
     }

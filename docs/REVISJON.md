@@ -15,6 +15,7 @@ Alt kjører i nettleseren. AI kalles via OpenRouter med brukerens egen nøkkel. 
 | Modellen mot listen, og det som vises før nedlasting | `modelCheck.js` |
 | Retting av rader for hånd | `routePlacement.js` (`applyLengthEdits`), `rowEdits.js` |
 | Prosjekter og faner | `projectStore.js` |
+| Ordbok per kunde | `dictionary.js` |
 | Standardmål | `fittings.js` (B16.9), `flangeStandard.js` (B16.5) |
 | PCF inn og ut | `pcfImport.js`, `isogenPcf.js`, `pcfData.js`, `pcfExport.js` |
 | STEP ut | `cadSegments.js`, `stepSolids.js` |
@@ -41,6 +42,7 @@ Kravene står i `CLAUDE.md` og `docs/FASE3_SPEC.md` til `docs/FASE5_SPEC.md`. `b
 - To rørløp uten kjent avstand tegnes fra samme punkt, og det meldes. AI blir spurt om koblingen, koden gjetter den ikke.
 - Rør og deler i STEP er massive, uten innvendig hull.
 - Modellen kontrolleres mot listen den ble bygget med. Rettes listen etterpå, må modellen bygges på nytt.
+- Ordboken ligger i én nettleser og deles ved å laste ned og hente filen. Den gjelder ord i materiallisten og delnavn fra AI, ikke symboler på tegningen.
 - `xlsx` 0.18.5 har to kjente sårbarheter uten rettelse på npm. Fremmede filer åpnes derfor bare i en lukket bakgrunnsprosess (`excelReader.js`, fase 6n).
 - PCF er ikke prøvd i kundens program, og STEP er ikke prøvd i Inventor av utviklerne.
 

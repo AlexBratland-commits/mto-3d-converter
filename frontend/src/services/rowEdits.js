@@ -7,6 +7,7 @@ export function afterListEdit(row, fields) {
   const { _weightCheck: _w, _doubleRead: _d, _approved: _a, ...out } = row;
   if (fields.some((f) => ["length_mm", "quantity"].includes(f))) delete out.piece_mm;
   if (fields.includes("length_mm") && Number(out.length_mm) > 0) out.length_ambiguous = false;
+  if (fields.includes("component")) { out._componentByHand = true; delete out._dict; } // [FASE 7-FIKS] 7b: mennesket går foran ordboken
   const left = (out._reviewReasons || []).filter((r) => !fields.some((f) => CLEARS[f]?.test(r) && (f !== "length_mm" || Number(out.length_mm) > 0)));
   return { ...out, _reviewReasons: left, _needsReview: left.length > 0 };
 }

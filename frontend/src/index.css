@@ -294,3 +294,25 @@ summary { cursor: pointer; font-weight: 500; font-size: 0.9rem; }
 .pcf-export h2 { font-size: 1rem; }
 .pcf-text { max-height: 24rem; overflow: auto; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.8rem; }
 .data .approve { margin-left: 0.75rem; }
+
+/* [FASE 7-FIKS] Ordbok og kunde */
+.company { display: grid; gap: 0.35rem; font-size: 0.75rem; color: var(--text-dim); }
+.company select, .company input { width: 100%; min-width: 0; }
+.company > div { display: flex; gap: 0.4rem; }
+.words { display: grid; gap: 1.5rem; }
+.words h2 { font-size: 1rem; }
+.word-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem 1rem; }
+.word-form > h2, .word-form > p, .word-form > .actions, .word-meaning { grid-column: 1 / -1; }
+.word-form > p { color: var(--text-dim); font-size: 0.8125rem; }
+.word-form input { width: 100%; }
+.word-list { list-style: none; margin: 0; padding: 0; }
+.word-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--border); }
+.word-list li:first-child { border-top: 0; }
+.word-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.word-list .tag { margin-left: 0.6rem; }
+.word-list small, .word-text { display: block; }
+.word-list small, .word-note { color: var(--text-dim); font-size: 0.8125rem; }
+.word-list .actions { flex-wrap: nowrap; }
+.word-note { display: block; font-weight: 400; white-space: normal; min-width: 11rem; max-width: 22rem; }
+@media (max-width: 700px) { .word-form { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .word-list li { flex-wrap: wrap; } }

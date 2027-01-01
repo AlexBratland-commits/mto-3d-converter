@@ -5,6 +5,7 @@ import { RouteError } from "../services/isoRoute";
 import { renderRegion, renderRegions, renderThumbnail, REGIONS } from "../services/drawingRaster";
 import { withInsulation } from "../services/insulation";
 import { analyzeRoute, analyzePcf } from "../services/analysis";
+import { rulesForAI } from "../services/dictionary"; // [FASE 7-FIKS]
 import { ocrText } from "../services/ocr";
 import { regionAround } from "../services/marks";
 import { readMtoWithAI } from "../services/mtoReader";
@@ -43,7 +44,7 @@ function PageCard({ page, thumb, rowCount, selected, active, onToggle, onActivat
   );
 }
 
-export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lomRows, settings, onSetting, onPages, onRows, onResult, onGoTo, notify, onNew }) {
+export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lomRows, settings, words, onSetting, onPages, onRows, onResult, onGoTo, notify, onNew }) {
   const [thumbs, setThumbs] = useState({});
   const [selected, setSelected] = useState(() => new Set());
   const [activeKey, setActiveKey] = useState(null);
@@ -113,7 +114,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
         const source = sources.current.get(page.key);
         const images = await renderRegions(source, REGIONS.mto);
         const ocr = renderRegion(source, REGIONS.ocr, 3200).then((c) => ocrText(c, { columns: true })).catch(() => ""); // [FASE 5-FIKS]
-        const { rows, process, warnings } = await readMtoWithAI({ images, ocr, apiKey, model: settings.model, customStandards: settings.customStandards, doubleRead: settings.doubleRead });
+        const { rows, process, warnings } = await readMtoWithAI({ images, ocr, apiKey, model: settings.model, customStandards: rulesForAI(settings.customStandards, words), doubleRead: settings.doubleRead });
         const suspicious = new Map(validateMTOPlausibility(rows).map((w) => [String(w.item_no), w.årsak]));
         onRows((prev) => [...prev.filter((r) => r.source_page !== page.key), ...rows.map((r) => {
           const reason = suspicious.get(String(r.item_no));
@@ -179,7 +180,7 @@ export default function DrawingUploader({ apiKey, onNeedKey, pages, sources, lom
       const lomItems = own.length ? own : lomRows.filter((r) => !r.source_page);
       const origin = originKey === "local" ? { x: 0, y: 0, z: 0 } : (({ east, north, el }) => ({ x: east, y: north, z: el }))(active.coordinates[Number(originKey)]);
       const { components, diagnostics } = await analyzeRoute({
-        images, apiKey, model: settings.model, orientation: settings.orientation, customStandards: settings.customStandards,
+        images, apiKey, model: settings.model, orientation: settings.orientation, customStandards: rulesForAI(settings.customStandards, words), words,
         ocrTexts, lomItems, facts: { dimensions: active.dimensions, coordinates: active.coordinates }, origin, onProgress: setBusy,
         zoomIn: async (place) => (await renderRegions(sources.current.get(active.key), [regionAround(place, REGIONS.drawing[0])]))[0].dataUrl, // [FASE 6-FIKS]
       });

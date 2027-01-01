@@ -5,12 +5,15 @@ import { buildUnits } from "./services/units";
 import { insulationSummary } from "./services/insulation";
 import { modelledItems, openFindings, recheck } from "./services/modelCheck";
 import { approveRow } from "./services/rowEdits";
+import { applyWords, companiesIn, deleteWord, importWords, loadWords, saveWord, unknownWords, wordsFor } from "./services/dictionary"; // [FASE 7-FIKS]
 import { reviewReasons } from "./services/marks";
 import { applyLengthEdits, routeNotes, staleNotes } from "./services/routePlacement";
 import { clearActiveProject, createProject, getActiveProjectId, saveProjectData, saveProjectSetting } from "./services/projectStore";
 import DrawingUploader from "./components/DrawingUploader";
 import LOMTabellUploader from "./components/LOMTabellUploader";
 import EditableTable from "./components/EditableTable";
+import CompanyPicker from "./components/CompanyPicker";
+import DictionaryPanel from "./components/DictionaryPanel";
 import UnitsPanel from "./components/UnitsPanel";
 import ProcessPanel from "./components/ProcessPanel";
 import CheckPanel from "./components/CheckPanel";
@@ -24,7 +27,7 @@ import DiffComparison from "./components/DiffComparison";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { loadViewer, loadZip, preload } from "./services/lateFiles";
 import ResultsPanel from "./components/ResultsPanel";
-import { IconDiff, IconDrawing, IconKey, IconMTO, IconModel, IconPCF, IconUnits } from "./components/Icons";
+import { IconDiff, IconDrawing, IconKey, IconMTO, IconModel, IconPCF, IconUnits, IconWords } from "./components/Icons";
 
 // 3D-biblioteket er over halve appen. Det hentes i bakgrunnen etter at siden er vist. [FASE 6-FIKS] 6p
 const Viewer3D = lazy(loadViewer);
@@ -37,12 +40,14 @@ const defaultSettings = () => ({
   customStandards: readSetting("custom_standards", ""),
   useOCR: readSetting("use_ocr", "true") === "true",
   doubleRead: readSetting("double_read", "true") === "true",
+  company: "", // [FASE 7-FIKS] 7a: følger prosjektet, aldri forrige kunde
 });
 const SETTING_STORAGE = { model: "model", orientation: "orientation", customStandards: "custom_standards", useOCR: "use_ocr", doubleRead: "double_read" };
 
 const VIEWS = [
   { id: "drawing", label: "Tegninger", icon: IconDrawing, title: "Tegninger", lead: "Les inn isometrier og velg hva som skal hentes ut." },
   { id: "mto", label: "MTO", icon: IconMTO, title: "Materialliste", lead: "Kontroller og rett. Denne listen er fasit for 3D-modellen og enhetene." },
+  { id: "words", label: "Ordbok", icon: IconWords, title: "Ordbok", lead: "Forklar kundens ord og koder én gang, så husker appen dem på neste tegning." },
   { id: "units", label: "Enheter", icon: IconUnits, title: "Enheter", lead: "Ventiler, flenser og støtter som kan trenge isolasjonskasse." },
   { id: "model", label: "3D-modell", icon: IconModel, title: "3D-modell", lead: "Rørtrase med retning og ytterdiameter, klar for Inventor." },
   { id: "pcf", label: "PCF", icon: IconPCF, title: "PCF", lead: "Eksporter modellen som PCF." },
@@ -136,6 +141,36 @@ export default function App() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [unsaved]);
 
+  /* ── [FASE 7-FIKS] Ordbok per kunde ────────────────────────────── */
+  const [dictionary, setDictionary] = useState(loadWords);
+  const [draft, setDraft] = useState(null);
+  const words = useMemo(() => wordsFor(dictionary, settings.company), [dictionary, settings.company]);
+  const unknown = useMemo(() => unknownWords(lomRows, words), [lomRows, words]);
+  useEffect(() => { setLomRows((rows) => applyWords(rows, words)); }, [lomRows, words]);
+  useEffect(() => {
+    const reload = (e) => { if (e.key === "mto3d_dictionary") setDictionary(loadWords()); };
+    window.addEventListener("storage", reload);
+    return () => window.removeEventListener("storage", reload);
+  }, []);
+  const changeWords = (change, text) => {
+    let list;
+    try { list = change(); } catch (err) { notify(err.name === "QuotaExceededError" ? "Ordet ble ikke lagret. Nettleserens lagringsplass er full." : err.message, "bad"); return false; }
+    const next = applyWords(lomRows, wordsFor(list, settings.company)), n = next.filter((r, i) => r !== lomRows[i]).length;
+    setDictionary(list);
+    notify(`${text} ${n ? `${n} ${n === 1 ? "rad" : "rader"} i listen er oppdatert.${components ? " Bygg 3D på nytt for å ta det med i modellen." : ""}` : ""}`.trim());
+    return true;
+  };
+  const fetchWords = (text) => {
+    let report;
+    if (!changeWords(() => { report = importWords(text); return report.list; }, "Ordboken er hentet inn.")) return;
+    if (report.kept.length) notify(`${report.kept.length === 1 ? "Ett ord har" : `${report.kept.length} ord har`} en annen forklaring her fra før. Din er beholdt: ${report.kept.slice(0, 5).join(", ")}`, "warn");
+  };
+  const changeCompany = (company) => {
+    setSettings((s) => ({ ...s, company }));
+    try { saveProjectSetting("company", company); } catch (err) { saveFailed(err); }
+  };
+  const explain = (row) => { const [u] = unknownWords([row], words); setDraft(u?.word || { term: u?.term || row.component }); setView("words"); };
+
   const changeSetting = (key, value) => {
     setSettings((s) => ({ ...s, [key]: value }));
     localStorage.setItem(`mto3d_${SETTING_STORAGE[key]}`, String(value));
@@ -143,6 +178,8 @@ export default function App() {
   };
 
   const handleProjectChange = (proj, { created = false } = {}) => {
+    if (proj) setDictionary(loadWords()); // [FASE 7-FIKS] 7d: en kopi kan ha med ord
+    if (created) changeCompany(settings.company);
     if (created && (lomRows.length || pages.length || components)) {
       // Nytt prosjekt når noe allerede er lest inn: ta arbeidet med i stedet for å tømme arket.
       persist("mtoComponents", lomRows); persist("pages", pages); persist("aiComponents", components);
@@ -157,7 +194,7 @@ export default function App() {
     setComponents(proj?.data?.aiComponents || proj?.data?.pcfComponents || null);
     setDiagnostics({ ...EMPTY_DIAGNOSTICS, ...savedDiagnostics });
     setResultLom(savedLom || proj?.data?.mtoComponents || []);
-    setSettings({ ...defaultSettings(), ...Object.fromEntries(Object.entries(proj?.settings || {}).filter(([k, v]) => k in SETTING_STORAGE && v !== undefined)) });
+    setSettings({ ...defaultSettings(), ...Object.fromEntries(Object.entries(proj?.settings || {}).filter(([k, v]) => (k in SETTING_STORAGE || k === "company") && v !== undefined)), ...(created ? { company: settings.company } : {}) });
     setAsmeOn(proj?.settings?.asmeOn ?? true);
     setShowDimensions(proj?.settings?.showDimensions ?? false);
   };
@@ -185,6 +222,7 @@ export default function App() {
     window.dispatchEvent(new Event("mto3d-projects-changed"));
     sources.current.clear();
     setPages([]); setLomRows([]); setComponents(null); setDiagnostics(EMPTY_DIAGNOSTICS); setResultLom([]);
+    setSettings((s) => ({ ...s, company: "" })); // [FASE 7-FIKS] 7a
     setSheetKey((k) => k + 1);
   };
 
@@ -192,7 +230,7 @@ export default function App() {
   const units = useMemo(() => buildUnits(lomRows, pages), [lomRows, pages]);
   const scoredLom = useMemo(() => modelledItems(resultLom), [resultLom]);
   const reviewRows = lomRows.filter((r) => r._needsReview).length;
-  const counts = { drawing: pages.length, mto: lomRows.length, units: units.length, model: components?.length || 0 };
+  const counts = { drawing: pages.length, mto: lomRows.length, units: units.length, model: components?.length || 0, words: unknown.length };
 
   /* ── Eksport ───────────────────────────────────────────────────── */
   const exportXlsx = (list) => { if (!downloadWorkbook({ units: list, rows: lomRows, pages }, "MTO_flow.xlsx")) notify("Ingen data å eksportere ennå.", "warn"); };
@@ -249,9 +287,10 @@ export default function App() {
       <aside className="side">
         <div className="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 20 L14 14 V5 L24 11" /><circle cx="14" cy="14" r="2.4" /></svg><span>MTO.flow</span></div>
         <ProjectManager onProjectChange={handleProjectChange} />
+        <CompanyPicker value={settings.company} companies={companiesIn(dictionary)} onChange={changeCompany} />
         <nav aria-label="Hovedmeny">
           {VIEWS.map(({ id, label, icon: Icon }) => (
-            <button key={id} type="button" className="nav-item" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>
+            <button key={id} type="button" className="nav-item" aria-current={view === id ? "page" : undefined} onClick={() => { setDraft(null); setView(id); }}>
               <Icon /><span>{label}</span>{counts[id] > 0 && <b>{counts[id]}</b>}
             </button>
           ))}
@@ -279,7 +318,7 @@ export default function App() {
           {view === "mto" && (
             <div className="actions">
               {unsaved && !getActiveProjectId() && <button type="button" className="btn" onClick={saveAsProject}>Lagre</button>}
-              <LOMTabellUploader apiKey={apiKey} settings={settings} onNeedKey={openKey} onRows={setLomRows} notify={notify} />
+              <LOMTabellUploader apiKey={apiKey} settings={settings} words={words} onNeedKey={openKey} onRows={setLomRows} notify={notify} />
               {lomRows.length > 0 && <button type="button" className="btn" onClick={() => saveFile(toCsv(lomRows.map(mtoRow)), "MTO.csv", "text/csv")}>CSV</button>}
               {lomRows.length > 0 && <button type="button" className="btn btn-primary" onClick={() => exportXlsx(units)}>Last ned Excel</button>}
             </div>
@@ -289,7 +328,7 @@ export default function App() {
 
         {/* Holdes montert, slik at valgte sider og pågående lesing overlever et fanebytte. */}
         <div hidden={view !== "drawing"}>
-          <DrawingUploader key={sheetKey} onNew={pages.length || lomRows.length || components ? startNew : null} apiKey={apiKey} onNeedKey={openKey} pages={pages} sources={sources} lomRows={lomRows} settings={settings} onSetting={changeSetting}
+          <DrawingUploader key={sheetKey} onNew={pages.length || lomRows.length || components ? startNew : null} apiKey={apiKey} onNeedKey={openKey} pages={pages} sources={sources} lomRows={lomRows} settings={settings} words={words} onSetting={changeSetting}
             onPages={setPages} onRows={setLomRows} notify={notify} onGoTo={setView}
             onResult={(c, d, lom) => { setComponents(c); setDiagnostics({ ...EMPTY_DIAGNOSTICS, ...d }); setResultLom(lom); }} />
         </div>
@@ -298,7 +337,7 @@ export default function App() {
           <>
             {reviewRows > 0 && <p className="notice">{reviewRows} av {lomRows.length} rader må kontrolleres mot tegningen før tallene brukes.</p>}
             <ProcessPanel pages={pages} />
-            <EditableTable data={lomRows} enableGrouping onDataChange={setLomRows} onApprove={(i) => setLomRows((list) => list.map((r, n) => (n === i ? approveRow(r) : r)))} />
+            <EditableTable data={lomRows} words={words} onExplain={explain} enableGrouping onDataChange={setLomRows} onApprove={(i) => setLomRows((list) => list.map((r, n) => (n === i ? approveRow(r) : r)))} />
           </>
         ) : (
           <div className="empty">
@@ -307,6 +346,12 @@ export default function App() {
             <button type="button" className="btn btn-primary" onClick={() => setView("drawing")}>Les inn en tegning</button>
           </div>
         ))}
+
+        {view === "words" && (
+          <DictionaryPanel key={`${settings.company}|${draft?.term}`} list={dictionary} company={settings.company} unknown={unknown} draft={draft}
+            onSave={(w) => changeWords(() => saveWord(w), `«${w.term}» er lagret.`) && (setDraft(null), true)} onDelete={(w) => changeWords(() => deleteWord(w.id), `«${w.term}» er slettet.`)}
+            onImport={fetchWords} onExport={saveFile} />
+        )}
 
         {view === "units" && <UnitsPanel units={units} onExport={exportXlsx} onGoTo={setView} />}
 

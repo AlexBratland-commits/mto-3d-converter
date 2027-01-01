@@ -1,3 +1,4 @@
+import { partFromWords } from "./dictionary.js";
 import { compareParts, modelledItems, recheck } from "./modelCheck.js";
 import { closeRoute, withFlangeFromEnds, withInchSizes } from "./closure.js";
 import { canonicalSizeKey, normalizeSizeToDN } from "./parseUtils.js";
@@ -128,13 +129,13 @@ const markChanges = (before, after) => after.map((c) => {
 });
 
 /** AI finner topologien. Mål, plassering og avvik beregnes deterministisk. */
-export async function analyzeRoute({ images, apiKey, model, orientation, customStandards, ocrTexts = [], lomItems = [], facts = {}, origin = { x: 0, y: 0, z: 0 }, onProgress = () => {}, zoomIn = null }) {
+export async function analyzeRoute({ images, apiKey, model, orientation, customStandards, ocrTexts = [], lomItems = [], facts = {}, origin = { x: 0, y: 0, z: 0 }, onProgress = () => {}, zoomIn = null, words = [] }) {
   const lom = modelledItems(lomItems);
   onProgress("Modellen følger rørtraseen. Store tegninger kan ta noen minutter");
   const prompt = getUserPrompt(orientation, customStandards, ocrTexts, lom, facts);
   const ask = (text, title) => callVision({ apiKey, model, images, system: getSystemPrompt(), prompt: text, maxTokens: 40000, timeoutMs: 300000, retry: false, title });
   const build = (answer) => {
-    const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem);
+    const observed = validateDimensionText(extractList(answer.json, ["components"])).map(toRouteItem).map((c) => partFromWords(c, words)); // [FASE 7-FIKS] 7c
     if (!observed.length) return null;
     const dims = checkAgainstDimensions(observed, facts.dimensions);
     const ordered = withListedFlanges(nippoFromBranch(dropFlangeBeforePlug(moveFlangesOffWeldedValves(nameFromList(withInchSizes(sanitizeRouteGeometry(dims.items, lom)), lom), lom), lom), lom), lom); // [FASE 6-FIKS]
